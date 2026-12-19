@@ -516,7 +516,11 @@
 
       <div class="card">
         <h2>Categories</h2>
-        <div id="categoriesList" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px;"></div>
+        <table>
+          <thead><tr><th>Name</th><th style="text-align:right;">Budget (optional)</th><th>Period</th><th></th></tr></thead>
+          <tbody id="categoriesTableBody"></tbody>
+        </table>
+        <div style="height:12px;"></div>
         <form id="categoryForm">
           <div class="field">
             <label>New Category</label>
@@ -563,6 +567,12 @@ const EXPORT_REMINDER_DAYS = { daily: 1, weekly: 7, fortnightly: 14, monthly: 30
 const DEFAULT_CURRENCY = '₹';
 const DEFAULT_ENTRY_SORT = 'added-desc';
 const WELCOME_SEEN_KEY = 'financeTrackerWelcomeSeen_v1';
+// Budget periods a category can use. "label" is shown next to the amount, "select" in the dropdown.
+const BUDGET_PERIODS = {
+  monthly: { select: 'per month', label: 'month' },
+  weekly:  { select: 'per week',  label: 'week'  },
+  daily:   { select: 'per day',   label: 'day'   }
+};
 
 const $ = id => document.getElementById(id);
 const $$ = selector => document.querySelectorAll(selector);
@@ -708,7 +718,7 @@ function showWelcomeModal(){
         <p class="muted welcome-sub">Get set up in four quick steps:</p>
         <ol class="welcome-steps">
           <li><span class="step-num">1</span><div><strong>Set opening balances.</strong> Go to <em>Master Data → Accounts</em> and enter what each account currently holds (for a credit card, enter what you owe as a negative number). Balances and runway are calculated from these.</div></li>
-          <li><span class="step-num">2</span><div><strong>Adjust your categories.</strong> Still in <em>Master Data</em>, add or remove spending categories so they match how you track money.</div></li>
+          <li><span class="step-num">2</span><div><strong>Adjust your categories.</strong> Still in <em>Master Data</em>, add or remove spending categories, and optionally set a monthly, weekly or daily budget for each.</div></li>
           <li><span class="step-num">3</span><div><strong>Create a month sheet.</strong> Open the <em>Entries</em> tab and click <em>+ New Month</em>. Each month gets its own sheet.</div></li>
           <li><span class="step-num">4</span><div><strong>Add entries.</strong> Log incoming money, outgoing spends, or transfers between your accounts. Then check the <em>Dashboard</em> for insights.</div></li>
         </ol>
@@ -918,12 +928,50 @@ function renderMasterData(){
     });
   });
 
-  const categoriesList = document.getElementById('categoriesList');
-  categoriesList.innerHTML = state.categories.map(c=>`
-    <span class="category-pill">${escapeHtml(c.name)} <button class="icon-btn" data-del-category="${c.id}" style="padding:0 0 0 4px;">✕</button></span>
-  `).join('') || `<span class="muted">No categories yet.</span>`;
+  const categoriesBody = document.getElementById('categoriesTableBody');
+  categoriesBody.innerHTML = state.categories.map(c=>{
+    const period = BUDGET_PERIODS[c.period] ? c.period : 'monthly';
+    return `
+    <tr>
+      <td>${escapeHtml(c.name)}</td>
+      <td class="num">
+        <div class="input-currency" style="width:110px;display:inline-block;">
+          <input type="number" step="0.01" min="0" value="${c.budget > 0 ? c.budget : ''}" placeholder="None" data-cat-budget="${c.id}">
+        </div>
+      </td>
+      <td>
+        <select data-cat-period="${c.id}" style="width:auto;padding:4px 8px;font-size:13px;">
+          ${Object.entries(BUDGET_PERIODS).map(([key, p]) => `<option value="${key}" ${key===period?'selected':''}>${p.select}</option>`).join('')}
+        </select>
+      </td>
+      <td style="text-align:right;">
+        <button class="icon-btn btn-danger" data-del-category="${c.id}" title="Delete">✕</button>
+      </td>
+    </tr>`;
+  }).join('') || `<tr><td colspan="4" class="muted">No categories yet.</td></tr>`;
 
-  categoriesList.querySelectorAll('[data-del-category]').forEach(btn=>{
+  categoriesBody.querySelectorAll('[data-cat-budget]').forEach(inp=>{
+    inp.addEventListener('change', ()=>{
+      const category = getCategory(inp.dataset.catBudget);
+      if(!category) return;
+      const value = parseFloat(inp.value);
+      category.budget = value > 0 ? value : 0;
+      if(!(value > 0)) inp.value = '';
+      showToast(category.budget > 0 ? 'Budget updated' : 'Budget removed');
+      renderDashboard();
+    });
+  });
+  categoriesBody.querySelectorAll('[data-cat-period]').forEach(sel=>{
+    sel.addEventListener('change', ()=>{
+      const category = getCategory(sel.dataset.catPeriod);
+      if(!category) return;
+      category.period = sel.value;
+      showToast('Budget period updated');
+      renderDashboard();
+    });
+  });
+
+  categoriesBody.querySelectorAll('[data-del-category]').forEach(btn=>{
     btn.addEventListener('click', ()=>{
       const id = btn.dataset.delCategory;
       const usedInEntries = state.months.some(m=>m.entries.some(e=> e.categoryId===id));
@@ -1181,6 +1229,14 @@ function getLocalDateString(date = new Date()){
     String(date.getMonth() + 1).padStart(2, '0'),
     String(date.getDate()).padStart(2, '0')
   ].join('-');
+}
+
+// Monday-to-Sunday week containing the given date, as [start, end] YYYY-MM-DD strings.
+function getWeekBounds(date = new Date()){
+  const daysSinceMonday = (date.getDay() + 6) % 7;
+  const start = new Date(date.getFullYear(), date.getMonth(), date.getDate() - daysSinceMonday);
+  const end = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 6);
+  return [getLocalDateString(start), getLocalDateString(end)];
 }
 
 function updateDateNavButtons(){
@@ -1614,6 +1670,8 @@ function renderDashboard(){
       </div>
     </div>
 
+    ${renderBudgetCard(month, entries)}
+
     <div class="grid grid-2" style="margin-top:16px;">
       <div class="card">
         <h3>Spending account runway${infoIcon('Current balance = opening balance plus every transaction on the Spending account to date. Average daily burn = total Outgoing from Spending this month divided by days elapsed. Days left = current balance divided by average daily burn.')}</h3>
@@ -1668,6 +1726,68 @@ function renderDashboard(){
   }
 
   saveState();
+}
+
+/* Budgets card: Outgoing spend per category vs its budget for the selected month.
+   Weekly and daily budgets are scaled to the month (weekly x days/7, daily x days). */
+function renderBudgetCard(month, entries){
+  const tip = infoIcon('Compares Outgoing spend in each category with its budget for this month. Weekly budgets are scaled to the month (amount x days in month / 7) and daily budgets (amount x days in month). For the current month, weekly and daily budgets also show spend for this week (Mon-Sun) or today. Green is under 80%, yellow is 80-100%, red is over budget.');
+  const budgeted = state.categories.filter(c => c.budget > 0);
+  if(budgeted.length === 0){
+    return `
+      <div class="card" style="margin-top:16px;">
+        <h3>Budgets${tip}</h3>
+        <p class="muted">No budgets set yet. Enter an amount next to a category in Master Data to start tracking.</p>
+      </div>`;
+  }
+
+  const [year, monthNumber] = month.label.split('-').map(Number);
+  const daysInMonth = new Date(year, monthNumber, 0).getDate();
+  const today = getLocalDateString();
+  const isCurrentMonth = month.label === today.slice(0, 7);
+  const [weekStart, weekEnd] = getWeekBounds();
+  const allEntries = getEntries();
+  const spentIn = (categoryId, list) => list
+    .filter(e => e.type === 'outgoing' && e.categoryId === categoryId)
+    .reduce((sum, e) => sum + e.amount, 0);
+
+  const rows = budgeted.map(category => {
+    const period = BUDGET_PERIODS[category.period] ? category.period : 'monthly';
+    const factor = period === 'daily' ? daysInMonth : period === 'weekly' ? daysInMonth / 7 : 1;
+    const limit = category.budget * factor;
+    const spent = spentIn(category.id, entries);
+    const pct = limit > 0 ? spent / limit * 100 : 0;
+    let periodNote = '';
+    if(isCurrentMonth && period === 'weekly'){
+      const weekSpent = spentIn(category.id, allEntries.filter(e => e.date >= weekStart && e.date <= weekEnd));
+      periodNote = `This week: ${fmtMoney(weekSpent)} of ${fmtMoney(category.budget)}`;
+    } else if(isCurrentMonth && period === 'daily'){
+      const todaySpent = spentIn(category.id, allEntries.filter(e => e.date === today));
+      periodNote = `Today: ${fmtMoney(todaySpent)} of ${fmtMoney(category.budget)}`;
+    }
+    return { category, period, limit, spent, pct, periodNote };
+  }).sort((a, b) => b.pct - a.pct);
+
+  const rowsHtml = rows.map(({ category, period, limit, spent, pct, periodNote }) => {
+    const color = pct > 100 ? 'var(--red)' : pct >= 80 ? 'var(--yellow)' : 'var(--green)';
+    const status = pct > 100 ? `${fmtMoney(spent - limit)} over` : `${fmtMoney(limit - spent)} left`;
+    const details = [status, periodNote].filter(Boolean).join(' · ');
+    return `
+      <div style="margin-bottom:14px;">
+        <div class="flex-between" style="font-size:12px;margin-bottom:4px;gap:10px;">
+          <span><strong>${escapeHtml(category.name)}</strong> <span class="muted">· ${fmtMoney(category.budget)} per ${BUDGET_PERIODS[period].label}</span></span>
+          <span style="font-family:var(--mono);white-space:nowrap;">${fmtMoney(spent)} of ${fmtMoney(limit)} (${pct.toFixed(0)}%)</span>
+        </div>
+        <div class="bar-track"><div class="bar-fill" style="background:${color};width:${Math.min(pct, 100)}%;"></div></div>
+        <div class="hint" style="${pct > 100 ? 'color:var(--red);' : ''}">${details}</div>
+      </div>`;
+  }).join('');
+
+  return `
+    <div class="card" style="margin-top:16px;">
+      <h3>Budgets${tip}</h3>
+      ${rowsHtml}
+    </div>`;
 }
 
 function daysElapsedInMonth(ym){
