@@ -202,6 +202,9 @@
     padding:10px 16px;border-radius:var(--radius);font-size:13px;z-index:100;
     box-shadow:0 4px 12px rgba(0,0,0,.15);display:flex;align-items:center;gap:14px;
   }
+  .toast{max-width:min(460px,calc(100vw - 40px));}
+  .toast-warn{border-left:4px solid #d29922;}
+  .toast-danger{border-left:4px solid #f85149;}
   .toast-action{
     background:transparent;border:none;color:var(--inverse-text);cursor:pointer;padding:4px;
     display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;border-radius:4px;
@@ -648,9 +651,10 @@ document.querySelectorAll('nav.tabs button').forEach(btn=>{
   });
 });
 
-function showToast(message, action){
+// options: { level: 'warn' | 'danger' (coloured edge), duration: ms }
+function showToast(message, action, options = {}){
   const element = document.createElement('div');
-  element.className = 'toast';
+  element.className = 'toast' + (options.level ? ' toast-' + options.level : '');
   const text = document.createElement('span');
   text.textContent = message;
   element.appendChild(text);
@@ -676,7 +680,7 @@ function showToast(message, action){
   }
 
   $('toastRoot').appendChild(element);
-  timeoutId = setTimeout(() => element.remove(), action ? 5000 : 2200);
+  timeoutId = setTimeout(() => element.remove(), options.duration || (action ? 5000 : 2200));
 }
 
 function confirmModal(title, body, onConfirm){
@@ -1355,15 +1359,60 @@ document.getElementById('entryForm').addEventListener('submit', e=>{
   if(editingEntryId){
     const idx = month.entries.findIndex(e=>e.id===editingEntryId);
     month.entries[idx] = entry;
-    showToast('Entry updated');
+    notifyEntrySaved('Entry updated', entry);
   } else {
     month.entries.unshift(entry);
-    showToast('Entry added');
+    notifyEntrySaved('Entry added', entry);
   }
 
   resetEntryForm(true);
   renderEntryTable();
 });
+
+/* Budget check at save time. Weekly and daily budgets are judged against the entry's own
+   week (Mon-Sun) or day, monthly budgets against the entry's month, matching the period
+   the user chose for that category. Returns null when there is nothing to warn about. */
+function getBudgetWarning(entry){
+  if(entry.type !== 'outgoing') return null;
+  const category = getCategory(entry.categoryId);
+  if(!category || !(category.budget > 0)) return null;
+
+  const period = BUDGET_PERIODS[category.period] ? category.period : 'monthly';
+  const [year, monthNumber, day] = entry.date.split('-').map(Number);
+  let start, end;
+  if(period === 'daily'){
+    start = end = entry.date;
+  } else if(period === 'weekly'){
+    [start, end] = getWeekBounds(new Date(year, monthNumber - 1, day));
+  } else {
+    start = `${entry.date.slice(0, 7)}-01`;
+    end = `${entry.date.slice(0, 7)}-31`;
+  }
+
+  const spent = getEntries()
+    .filter(e => e.type === 'outgoing' && e.categoryId === category.id && e.date >= start && e.date <= end)
+    .reduce((sum, e) => sum + e.amount, 0);
+  const pct = spent / category.budget * 100;
+  const budgetText = `${fmtMoney(category.budget)} ${period} budget`;
+
+  if(pct > 100){
+    return { level: 'danger', text: `${category.name} is ${fmtMoney(spent - category.budget)} over its ${budgetText}` };
+  }
+  if(pct >= 80){
+    return { level: 'warn', text: `${category.name} is at ${pct.toFixed(0)}% of its ${budgetText} (${fmtMoney(category.budget - spent)} left)` };
+  }
+  return null;
+}
+
+// One toast for both the save confirmation and any budget warning (stacked toasts would overlap).
+function notifyEntrySaved(baseMessage, entry){
+  const warning = getBudgetWarning(entry);
+  if(warning){
+    showToast(`${baseMessage}. ${warning.text}`, null, { level: warning.level, duration: 6000 });
+  } else {
+    showToast(baseMessage);
+  }
+}
 
 function renderAccountBalances(){
   const strip = $('accountBalanceStrip');
@@ -1735,7 +1784,7 @@ function renderDashboard(){
 /* Budgets card: Outgoing spend per category vs its budget for the selected month.
    Weekly and daily budgets are scaled to the month (weekly x days/7, daily x days). */
 function renderBudgetCard(month, entries){
-  const tip = infoIcon('Compares Outgoing spend in each category with its budget for this month. Weekly budgets are scaled to the month (amount x days in month / 7) and daily budgets (amount x days in month). For the current month, weekly and daily budgets also show spend for this week (Mon-Sun) or today. Green is under 80%, yellow is 80-100%, red is over budget.');
+  const tip = infoIcon('Compares Outgoing spend in each category with its budget for this month. Weekly budgets are scaled to the month (amount x days in month / 7) and daily budgets (amount x days in month). For the current month, weekly and daily budgets also show spend for this week (Mon-Sun) or today. Green is under 80%, yellow is 80-100%, red is over budget. For the current month, once 5 days have passed, a warning appears if your spending so far (divided by days elapsed, times days in the month) projects past the budget.');
   const budgeted = state.categories.filter(c => c.budget > 0);
   if(budgeted.length === 0){
     return `
@@ -1769,10 +1818,21 @@ function renderBudgetCard(month, entries){
       const todaySpent = spentIn(category.id, allEntries.filter(e => e.date === today));
       periodNote = `Today: ${fmtMoney(todaySpent)} of ${fmtMoney(category.budget)}`;
     }
-    return { category, period, limit, spent, pct, periodNote };
+    // Pace: only for the current month, once there are a few days of data to project from.
+    let paceNote = '';
+    if(isCurrentMonth){
+      const elapsed = daysElapsedInMonth(month.label);
+      if(elapsed >= 5 && spent > 0 && spent <= limit){
+        const projected = spent / elapsed * daysInMonth;
+        if(projected > limit){
+          paceNote = `At this pace you'll spend ${fmtMoney(projected)} (${(projected / limit * 100).toFixed(0)}%) by month end`;
+        }
+      }
+    }
+    return { category, period, limit, spent, pct, periodNote, paceNote };
   }).sort((a, b) => b.pct - a.pct);
 
-  const rowsHtml = rows.map(({ category, period, limit, spent, pct, periodNote }) => {
+  const rowsHtml = rows.map(({ category, period, limit, spent, pct, periodNote, paceNote }) => {
     const color = pct > 100 ? 'var(--red)' : pct >= 80 ? 'var(--yellow)' : 'var(--green)';
     const status = pct > 100 ? `${fmtMoney(spent - limit)} over` : `${fmtMoney(limit - spent)} left`;
     const details = [status, periodNote].filter(Boolean).join(' · ');
@@ -1784,6 +1844,7 @@ function renderBudgetCard(month, entries){
         </div>
         <div class="bar-track"><div class="bar-fill" style="background:${color};width:${Math.min(pct, 100)}%;"></div></div>
         <div class="hint" style="${pct > 100 ? 'color:var(--red);' : ''}">${details}</div>
+        ${paceNote ? `<div class="hint" style="color:var(--yellow);font-weight:600;">⚠ ${paceNote}</div>` : ''}
       </div>`;
   }).join('');
 
