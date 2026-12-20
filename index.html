@@ -537,6 +537,11 @@
       <div>
       <div class="card">
         <h2>Categories</h2>
+        <div class="field">
+          <label for="overallBudget">Overall monthly budget (optional)</label>
+          <div class="input-currency" style="max-width:200px;"><input type="number" step="0.01" min="0" id="overallBudget" placeholder="None"></div>
+          <p class="hint">A cap on all Outgoing entries in a month, across every category.</p>
+        </div>
         <table>
           <thead><tr><th>Name</th><th style="text-align:right;">Budget (optional)</th><th>Period</th><th></th></tr></thead>
           <tbody id="categoriesTableBody"></tbody>
@@ -591,6 +596,7 @@ let state = {
     {id: uid(), name:"Credit Card", opening: 0},
   ],
   categories: DEFAULT_CATEGORIES.map(c => ({id: uid(), name:c})),
+  monthlyBudget: 0, // optional overall monthly cap on all Outgoing entries (0 = none)
   months: [] // {id, label (YYYY-MM), entries:[{id,date,type,accountId,fromId,toId,categoryId,comment,amount}]}
 };
 
@@ -612,6 +618,7 @@ function uid(){
    (older localStorage saves and older JSON exports). Safe to run on already-migrated data. */
 function migrateState(data){
   if(!data || typeof data !== 'object') return data;
+  data.monthlyBudget = Number(data.monthlyBudget) > 0 ? Number(data.monthlyBudget) : 0;
   if(data.tags && !data.categories){
     data.categories = data.tags;
   }
@@ -896,6 +903,8 @@ function fmtEntryDate(dateString){
 
 function renderMasterData(){
   updateLastUpdated();
+  const overallBudgetInput = $('overallBudget');
+  if(overallBudgetInput) overallBudgetInput.value = state.monthlyBudget > 0 ? state.monthlyBudget : '';
   const exportReminderFrequency = document.getElementById('exportReminderFrequency');
   if(exportReminderFrequency) exportReminderFrequency.value = getExportReminderFrequency();
   const accBody = document.getElementById('accountsTableBody');
@@ -1022,6 +1031,14 @@ document.getElementById('categoryForm').addEventListener('submit', e=>{
   document.getElementById('categoryForm').reset();
   renderMasterData();
   showToast('Category added');
+});
+
+$('overallBudget').addEventListener('change', e=>{
+  const value = parseFloat(e.target.value);
+  state.monthlyBudget = value > 0 ? value : 0;
+  if(!(value > 0)) e.target.value = '';
+  showToast(state.monthlyBudget > 0 ? 'Overall budget updated' : 'Overall budget removed');
+  renderDashboard();
 });
 
 const exportReminderFrequency = document.getElementById('exportReminderFrequency');
@@ -1369,49 +1386,58 @@ document.getElementById('entryForm').addEventListener('submit', e=>{
   renderEntryTable();
 });
 
-/* Budget check at save time. Weekly and daily budgets are judged against the entry's own
-   week (Mon-Sun) or day, monthly budgets against the entry's month, matching the period
-   the user chose for that category. Returns null when there is nothing to warn about. */
-function getBudgetWarning(entry){
-  if(entry.type !== 'outgoing') return null;
+/* Budget check at save time. Weekly and daily category budgets are judged against the entry's
+   own week (Mon-Sun) or day, monthly ones against the entry's month, matching the period the
+   user chose. The overall monthly budget (if set) is judged against the entry's month.
+   Returns a list of { level, text }; empty when there is nothing to warn about. */
+function getBudgetWarnings(entry){
+  if(entry.type !== 'outgoing') return [];
+  const warnings = [];
+  const judge = (label, budgetText, spent, budget) => {
+    const pct = spent / budget * 100;
+    if(pct > 100){
+      warnings.push({ level: 'danger', text: `${label} is ${fmtMoney(spent - budget)} over its ${budgetText}` });
+    } else if(pct >= 80){
+      warnings.push({ level: 'warn', text: `${label} is at ${pct.toFixed(0)}% of its ${budgetText} (${fmtMoney(budget - spent)} left)` });
+    }
+  };
+  const outgoing = getEntries().filter(e => e.type === 'outgoing');
+  const sumOf = list => list.reduce((sum, e) => sum + e.amount, 0);
+  const monthPrefix = entry.date.slice(0, 7);
+
   const category = getCategory(entry.categoryId);
-  if(!category || !(category.budget > 0)) return null;
-
-  const period = BUDGET_PERIODS[category.period] ? category.period : 'monthly';
-  const [year, monthNumber, day] = entry.date.split('-').map(Number);
-  let start, end;
-  if(period === 'daily'){
-    start = end = entry.date;
-  } else if(period === 'weekly'){
-    [start, end] = getWeekBounds(new Date(year, monthNumber - 1, day));
-  } else {
-    start = `${entry.date.slice(0, 7)}-01`;
-    end = `${entry.date.slice(0, 7)}-31`;
+  if(category && category.budget > 0){
+    const period = BUDGET_PERIODS[category.period] ? category.period : 'monthly';
+    const [year, monthNumber, day] = entry.date.split('-').map(Number);
+    let start, end;
+    if(period === 'daily'){
+      start = end = entry.date;
+    } else if(period === 'weekly'){
+      [start, end] = getWeekBounds(new Date(year, monthNumber - 1, day));
+    } else {
+      start = `${monthPrefix}-01`;
+      end = `${monthPrefix}-31`;
+    }
+    const spent = sumOf(outgoing.filter(e => e.categoryId === category.id && e.date >= start && e.date <= end));
+    judge(category.name, `${fmtMoney(category.budget)} ${period} budget`, spent, category.budget);
   }
 
-  const spent = getEntries()
-    .filter(e => e.type === 'outgoing' && e.categoryId === category.id && e.date >= start && e.date <= end)
-    .reduce((sum, e) => sum + e.amount, 0);
-  const pct = spent / category.budget * 100;
-  const budgetText = `${fmtMoney(category.budget)} ${period} budget`;
-
-  if(pct > 100){
-    return { level: 'danger', text: `${category.name} is ${fmtMoney(spent - category.budget)} over its ${budgetText}` };
+  if(state.monthlyBudget > 0){
+    const spent = sumOf(outgoing.filter(e => e.date.slice(0, 7) === monthPrefix));
+    judge('Overall spending', `${fmtMoney(state.monthlyBudget)} monthly budget`, spent, state.monthlyBudget);
   }
-  if(pct >= 80){
-    return { level: 'warn', text: `${category.name} is at ${pct.toFixed(0)}% of its ${budgetText} (${fmtMoney(category.budget - spent)} left)` };
-  }
-  return null;
+  return warnings;
 }
 
-// One toast for both the save confirmation and any budget warning (stacked toasts would overlap).
+// One toast for both the save confirmation and any budget warnings (stacked toasts would overlap).
 function notifyEntrySaved(baseMessage, entry){
-  const warning = getBudgetWarning(entry);
-  if(warning){
-    showToast(`${baseMessage}. ${warning.text}`, null, { level: warning.level, duration: 6000 });
-  } else {
+  const warnings = getBudgetWarnings(entry);
+  if(warnings.length === 0){
     showToast(baseMessage);
+    return;
   }
+  const level = warnings.some(w => w.level === 'danger') ? 'danger' : 'warn';
+  showToast(`${baseMessage}. ${warnings.map(w => w.text).join('. ')}`, null, { level, duration: warnings.length > 1 ? 8000 : 6000 });
 }
 
 function renderAccountBalances(){
@@ -1725,6 +1751,8 @@ function renderDashboard(){
 
     ${renderBudgetCard(month, entries)}
 
+    ${renderInsightsCard(month, entries)}
+
     <div class="grid grid-2" style="margin-top:16px;">
       <div class="card">
         <h3>Spending account runway${infoIcon('Current balance = opening balance plus every transaction on the Spending account to date. Average daily burn = total Outgoing from Spending this month divided by days elapsed. Days left = current balance divided by average daily burn.')}</h3>
@@ -1781,16 +1809,26 @@ function renderDashboard(){
   saveState();
 }
 
-/* Budgets card: Outgoing spend per category vs its budget for the selected month.
-   Weekly and daily budgets are scaled to the month (weekly x days/7, daily x days). */
+// A category's budget expressed for a whole month (weekly x days/7, daily x days).
+function budgetLimitForMonth(category, daysInMonth){
+  const period = BUDGET_PERIODS[category.period] ? category.period : 'monthly';
+  const factor = period === 'daily' ? daysInMonth : period === 'weekly' ? daysInMonth / 7 : 1;
+  return category.budget * factor;
+}
+
+/* Budgets card: Outgoing spend vs budgets for the selected month.
+   Rows: the optional overall monthly budget, then each budgeted category (weekly and daily
+   budgets are scaled to the month). For the current month it also shows a pace warning and
+   how much is safe to spend per day for the rest of the month. */
 function renderBudgetCard(month, entries){
-  const tip = infoIcon('Compares Outgoing spend in each category with its budget for this month. Weekly budgets are scaled to the month (amount x days in month / 7) and daily budgets (amount x days in month). For the current month, weekly and daily budgets also show spend for this week (Mon-Sun) or today. Green is under 80%, yellow is 80-100%, red is over budget. For the current month, once 5 days have passed, a warning appears if your spending so far (divided by days elapsed, times days in the month) projects past the budget.');
+  const tip = infoIcon('Compares Outgoing spend with your budgets for this month. The overall budget covers every Outgoing entry. Weekly budgets are scaled to the month (amount x days in month / 7) and daily budgets (amount x days in month). Green is under 80%, yellow is 80-100%, red is over. For the current month: "Safe to spend" = money left divided by the days left including today (for weekly and daily budgets, never more than the budget\'s own per-day rate); once 5 days have passed, a warning appears if your pace so far (spend divided by days elapsed, times days in the month) projects past a budget; weekly and daily budgets also show this week\'s or today\'s spend.');
+  const overallBudget = state.monthlyBudget > 0 ? state.monthlyBudget : 0;
   const budgeted = state.categories.filter(c => c.budget > 0);
-  if(budgeted.length === 0){
+  if(budgeted.length === 0 && !overallBudget){
     return `
       <div class="card" style="margin-top:16px;">
         <h3>Budgets${tip}</h3>
-        <p class="muted">No budgets set yet. Enter an amount next to a category in Master Data to start tracking.</p>
+        <p class="muted">No budgets set yet. Set an overall budget or an amount next to a category in Master Data to start tracking.</p>
       </div>`;
   }
 
@@ -1798,18 +1836,32 @@ function renderBudgetCard(month, entries){
   const daysInMonth = new Date(year, monthNumber, 0).getDate();
   const today = getLocalDateString();
   const isCurrentMonth = month.label === today.slice(0, 7);
+  const elapsed = isCurrentMonth ? daysElapsedInMonth(month.label) : daysInMonth;
+  const daysLeft = isCurrentMonth ? daysInMonth - elapsed + 1 : 0; // counts today
   const [weekStart, weekEnd] = getWeekBounds();
   const allEntries = getEntries();
   const spentIn = (categoryId, list) => list
     .filter(e => e.type === 'outgoing' && e.categoryId === categoryId)
     .reduce((sum, e) => sum + e.amount, 0);
 
-  const rows = budgeted.map(category => {
+  // Adds percentage, pace projection and safe-per-day to a row.
+  const finishRow = row => {
+    row.pct = row.limit > 0 ? row.spent / row.limit * 100 : 0;
+    row.paceNote = '';
+    if(isCurrentMonth && elapsed >= 5 && row.spent > 0 && row.spent <= row.limit){
+      const projected = row.spent / elapsed * daysInMonth;
+      if(projected > row.limit){
+        row.paceNote = `At this pace you'll spend ${fmtMoney(projected)} (${(projected / row.limit * 100).toFixed(0)}%) by month end`;
+      }
+    }
+    // Money left spread over the days left, but never above a weekly/daily budget's own per-day rate.
+    const evenSpread = isCurrentMonth && daysLeft > 0 ? Math.max(row.limit - row.spent, 0) / daysLeft : null;
+    row.safePerDay = evenSpread !== null && row.dailyCap > 0 ? Math.min(evenSpread, row.dailyCap) : evenSpread;
+    return row;
+  };
+
+  const categoryRows = budgeted.map(category => {
     const period = BUDGET_PERIODS[category.period] ? category.period : 'monthly';
-    const factor = period === 'daily' ? daysInMonth : period === 'weekly' ? daysInMonth / 7 : 1;
-    const limit = category.budget * factor;
-    const spent = spentIn(category.id, entries);
-    const pct = limit > 0 ? spent / limit * 100 : 0;
     let periodNote = '';
     if(isCurrentMonth && period === 'weekly'){
       const weekSpent = spentIn(category.id, allEntries.filter(e => e.date >= weekStart && e.date <= weekEnd));
@@ -1818,41 +1870,183 @@ function renderBudgetCard(month, entries){
       const todaySpent = spentIn(category.id, allEntries.filter(e => e.date === today));
       periodNote = `Today: ${fmtMoney(todaySpent)} of ${fmtMoney(category.budget)}`;
     }
-    // Pace: only for the current month, once there are a few days of data to project from.
-    let paceNote = '';
-    if(isCurrentMonth){
-      const elapsed = daysElapsedInMonth(month.label);
-      if(elapsed >= 5 && spent > 0 && spent <= limit){
-        const projected = spent / elapsed * daysInMonth;
-        if(projected > limit){
-          paceNote = `At this pace you'll spend ${fmtMoney(projected)} (${(projected / limit * 100).toFixed(0)}%) by month end`;
-        }
-      }
-    }
-    return { category, period, limit, spent, pct, periodNote, paceNote };
+    return finishRow({
+      name: category.name,
+      sub: `${fmtMoney(category.budget)} per ${BUDGET_PERIODS[period].label}`,
+      limit: budgetLimitForMonth(category, daysInMonth),
+      spent: spentIn(category.id, entries),
+      periodNote,
+      dailyCap: period === 'daily' ? category.budget : period === 'weekly' ? category.budget / 7 : 0
+    });
   }).sort((a, b) => b.pct - a.pct);
 
-  const rowsHtml = rows.map(({ category, period, limit, spent, pct, periodNote, paceNote }) => {
-    const color = pct > 100 ? 'var(--red)' : pct >= 80 ? 'var(--yellow)' : 'var(--green)';
-    const status = pct > 100 ? `${fmtMoney(spent - limit)} over` : `${fmtMoney(limit - spent)} left`;
-    const details = [status, periodNote].filter(Boolean).join(' · ');
+  const overallRow = overallBudget ? finishRow({
+    name: 'Overall',
+    sub: `${fmtMoney(overallBudget)} per month, all categories`,
+    limit: overallBudget,
+    spent: entries.filter(e => e.type === 'outgoing').reduce((sum, e) => sum + e.amount, 0),
+    periodNote: ''
+  }) : null;
+
+  let headline = '';
+  if(isCurrentMonth){
+    const dayWord = `${daysLeft} day${daysLeft === 1 ? '' : 's'}`;
+    const safeTotal = overallRow ? overallRow.safePerDay : categoryRows.reduce((sum, row) => sum + row.safePerDay, 0);
+    const basis = overallRow
+      ? `${fmtMoney(Math.max(overallRow.limit - overallRow.spent, 0))} left in your overall budget, spread over the ${dayWord} left this month`
+      : `Adds up the daily allowance of each budgeted category, with ${dayWord} left this month`;
+    headline = `
+      <div class="stat" style="margin-bottom:14px;">
+        <div class="label">Safe to spend per day, from today</div>
+        <div class="value">${fmtMoney(safeTotal)}</div>
+        <div class="hint">${basis}</div>
+      </div>`;
+  }
+
+  const rows = overallRow ? [overallRow, ...categoryRows] : categoryRows;
+  const rowsHtml = rows.map(row => {
+    const color = row.pct > 100 ? 'var(--red)' : row.pct >= 80 ? 'var(--yellow)' : 'var(--green)';
+    const status = row.pct > 100 ? `${fmtMoney(row.spent - row.limit)} over` : `${fmtMoney(row.limit - row.spent)} left`;
+    const safeNote = row.safePerDay !== null && row.pct <= 100 ? `Safe: ${fmtMoney(row.safePerDay)}/day` : '';
+    const details = [status, safeNote, row.periodNote].filter(Boolean).join(' · ');
     return `
       <div style="margin-bottom:14px;">
         <div class="flex-between" style="font-size:12px;margin-bottom:4px;gap:10px;">
-          <span><strong>${escapeHtml(category.name)}</strong> <span class="muted">· ${fmtMoney(category.budget)} per ${BUDGET_PERIODS[period].label}</span></span>
-          <span style="font-family:var(--mono);white-space:nowrap;">${fmtMoney(spent)} of ${fmtMoney(limit)} (${pct.toFixed(0)}%)</span>
+          <span><strong>${escapeHtml(row.name)}</strong> <span class="muted">· ${row.sub}</span></span>
+          <span style="font-family:var(--mono);white-space:nowrap;">${fmtMoney(row.spent)} of ${fmtMoney(row.limit)} (${row.pct.toFixed(0)}%)</span>
         </div>
-        <div class="bar-track"><div class="bar-fill" style="background:${color};width:${Math.min(pct, 100)}%;"></div></div>
-        <div class="hint" style="${pct > 100 ? 'color:var(--red);' : ''}">${details}</div>
-        ${paceNote ? `<div class="hint" style="color:var(--yellow);font-weight:600;">⚠ ${paceNote}</div>` : ''}
+        <div class="bar-track"><div class="bar-fill" style="background:${color};width:${Math.min(row.pct, 100)}%;"></div></div>
+        <div class="hint" style="${row.pct > 100 ? 'color:var(--red);' : ''}">${details}</div>
+        ${row.paceNote ? `<div class="hint" style="color:var(--yellow);font-weight:600;">⚠ ${row.paceNote}</div>` : ''}
       </div>`;
   }).join('');
 
   return `
     <div class="card" style="margin-top:16px;">
       <h3>Budgets${tip}</h3>
+      ${headline}
       ${rowsHtml}
     </div>`;
+}
+
+/* "What needs attention" card: plain-language problems for the selected month.
+   Compares with the previous month sheet over the same number of days, so a part-way
+   current month is not judged against a full previous month. */
+function renderInsightsCard(month, entries){
+  const tip = infoIcon('Flags budgets you have exceeded, categories whose spending grew by 25% or more (and at least 3% of your spending) compared with the previous month sheet over the same days, a big change in total spending, and categories where many small purchases add up to 10% or more of your spending.');
+  const [year, monthNumber] = month.label.split('-').map(Number);
+  const daysInMonth = new Date(year, monthNumber, 0).getDate();
+  const isCurrentMonth = month.label === getLocalDateString().slice(0, 7);
+  const cutoff = isCurrentMonth ? daysElapsedInMonth(month.label) : daysInMonth;
+  const dayOf = entry => parseInt(entry.date.slice(8, 10), 10);
+  const isOut = entry => entry.type === 'outgoing';
+  const sumOf = list => list.reduce((sum, entry) => sum + entry.amount, 0);
+  const sumByCategory = list => {
+    const totals = {};
+    list.forEach(entry => { totals[entry.categoryId] = (totals[entry.categoryId] || 0) + entry.amount; });
+    return totals;
+  };
+  const nameOf = id => (getCategory(id) || {}).name || 'Unknown';
+
+  const outgoingAll = entries.filter(isOut);
+  const outgoingNow = outgoingAll.filter(entry => dayOf(entry) <= cutoff);
+  const totalNow = sumOf(outgoingNow);
+  const cardOf = body => `
+    <div class="card" style="margin-top:16px;">
+      <h3>What needs attention${tip}</h3>
+      ${body}
+    </div>`;
+  if(outgoingAll.length === 0) return cardOf('<p class="muted">No outgoing entries this month yet.</p>');
+
+  const issues = [];
+
+  // 1. Budgets already exceeded (whole month).
+  const fullByCategory = sumByCategory(outgoingAll);
+  const overallBudget = state.monthlyBudget > 0 ? state.monthlyBudget : 0;
+  if(overallBudget && sumOf(outgoingAll) > overallBudget){
+    issues.push({ level: 'danger', text: `Overall budget exceeded by ${fmtMoney(sumOf(outgoingAll) - overallBudget)}` });
+  }
+  const overBudget = state.categories
+    .filter(c => c.budget > 0)
+    .map(c => ({ name: c.name, over: (fullByCategory[c.id] || 0) - budgetLimitForMonth(c, daysInMonth) }))
+    .filter(x => x.over > 0)
+    .sort((a, b) => b.over - a.over);
+  if(overBudget.length > 0){
+    issues.push({ level: 'danger', text: `Over budget: ${overBudget.slice(0, 4).map(x => `${x.name} (+${fmtMoney(x.over)})`).join(', ')}` });
+  }
+
+  // 2. Growth versus the previous month sheet, same days.
+  const sorted = [...state.months].sort((a, b) => a.label.localeCompare(b.label));
+  const index = sorted.findIndex(m => m.id === month.id);
+  const prevMonth = index > 0 ? sorted[index - 1] : null;
+  let compareNote = '';
+  if(prevMonth){
+    const prevLabel = fmtMonthLabel(prevMonth.label);
+    const prevOut = prevMonth.entries.filter(entry => isOut(entry) && dayOf(entry) <= cutoff);
+    const prevTotal = sumOf(prevOut);
+    const prevByCategory = sumByCategory(prevOut);
+    const nowByCategory = sumByCategory(outgoingNow);
+    compareNote = `Compared with ${prevLabel}${isCurrentMonth ? `, first ${cutoff} days of each month` : ''}.`;
+
+    if(prevTotal > 0 && totalNow > 0){
+      const change = (totalNow - prevTotal) / prevTotal * 100;
+      if(Math.abs(change) >= 10){
+        issues.push({
+          level: change > 0 ? 'warn' : 'info',
+          text: `Total spending is ${change > 0 ? 'up' : 'down'} ${Math.abs(change).toFixed(0)}% vs ${prevLabel} (${fmtMoney(totalNow)} vs ${fmtMoney(prevTotal)})`
+        });
+      }
+    }
+    Object.keys(nowByCategory)
+      .map(id => ({ id, now: nowByCategory[id], before: prevByCategory[id] || 0 }))
+      .filter(x => x.now > x.before && (x.now - x.before) >= 0.03 * totalNow && (x.before === 0 || (x.now - x.before) / x.before >= 0.25))
+      .sort((a, b) => (b.now - b.before) - (a.now - a.before))
+      .slice(0, 3)
+      .forEach(x => {
+        issues.push({
+          level: 'warn',
+          text: x.before > 0
+            ? `${nameOf(x.id)} is up ${((x.now - x.before) / x.before * 100).toFixed(0)}% vs ${prevLabel} (${fmtMoney(x.now)} vs ${fmtMoney(x.before)})`
+            : `${nameOf(x.id)} is new: ${fmtMoney(x.now)} with nothing in ${prevLabel}`
+        });
+      });
+  }
+
+  // 3. Small purchases that add up.
+  const averageEntry = outgoingNow.length > 0 ? totalNow / outgoingNow.length : 0;
+  const entriesByCategory = {};
+  outgoingNow.forEach(entry => { (entriesByCategory[entry.categoryId] = entriesByCategory[entry.categoryId] || []).push(entry); });
+  Object.keys(entriesByCategory)
+    .map(id => {
+      const list = entriesByCategory[id];
+      const total = sumOf(list);
+      return { id, count: list.length, total, average: total / list.length };
+    })
+    .filter(x => x.count >= 6 && x.average < averageEntry && x.total >= 0.1 * totalNow)
+    .sort((a, b) => b.total - a.total)
+    .slice(0, 2)
+    .forEach(x => {
+      issues.push({
+        level: 'warn',
+        text: `${nameOf(x.id)}: ${x.count} small purchases (avg ${fmtMoney(x.average)}) add up to ${fmtMoney(x.total)}, ${(x.total / totalNow * 100).toFixed(0)}% of your spending`
+      });
+    });
+
+  const order = { danger: 0, warn: 1, info: 2 };
+  const colors = { danger: 'var(--red)', warn: 'var(--yellow)', info: 'var(--accent)' };
+  issues.sort((a, b) => order[a.level] - order[b.level]);
+
+  if(issues.length === 0){
+    return cardOf(`<p class="muted">${prevMonth
+      ? 'Nothing stands out. No budget is exceeded and your spending is in line with the previous month.'
+      : 'Nothing stands out yet. Comparisons with earlier months start once you have a second month sheet.'}</p>`);
+  }
+  const items = issues.slice(0, 6).map(issue => `
+    <div style="display:flex;gap:8px;margin-bottom:8px;font-size:13px;">
+      <span style="color:${colors[issue.level]};flex-shrink:0;">●</span>
+      <span>${escapeHtml(issue.text)}</span>
+    </div>`).join('');
+  return cardOf(items + (compareNote ? `<p class="hint">${escapeHtml(compareNote)}</p>` : ''));
 }
 
 function daysElapsedInMonth(ym){
