@@ -498,7 +498,8 @@
 
   <!-- MASTER DATA VIEW -->
   <section id="view-masterdata" class="view">
-    <div class="grid grid-2">
+    <div class="grid grid-2" style="align-items:start;">
+      <div>
       <div class="card">
         <h2>Accounts</h2>
         <table>
@@ -515,6 +516,23 @@
       </div>
 
       <div class="card">
+        <h2>Settings</h2>
+        <div class="field">
+          <label for="exportReminderFrequency">JSON export reminder</label>
+          <select id="exportReminderFrequency">
+            <option value="daily">Daily</option>
+            <option value="weekly">Weekly</option>
+            <option value="fortnightly">Fortnightly</option>
+            <option value="monthly">Monthly</option>
+            <option value="never" selected>Never</option>
+          </select>
+          <p class="hint">Show a reminder dot on Export JSON when an export is due.</p>
+        </div>
+      </div>
+      </div>
+
+      <div>
+      <div class="card">
         <h2>Categories</h2>
         <table>
           <thead><tr><th>Name</th><th style="text-align:right;">Budget (optional)</th><th>Period</th><th></th></tr></thead>
@@ -529,20 +547,6 @@
           <button class="btn btn-primary" type="submit">+ Add Category</button>
         </form>
       </div>
-
-      <div class="card">
-        <h2>Settings</h2>
-        <div class="field">
-          <label for="exportReminderFrequency">JSON export reminder</label>
-          <select id="exportReminderFrequency">
-            <option value="daily">Daily</option>
-            <option value="weekly">Weekly</option>
-            <option value="fortnightly">Fortnightly</option>
-            <option value="monthly">Monthly</option>
-            <option value="never" selected>Never</option>
-          </select>
-          <p class="hint">Show a reminder dot on Export JSON when an export is due.</p>
-        </div>
       </div>
     </div>
   </section>
