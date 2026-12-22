@@ -1821,7 +1821,7 @@ function budgetLimitForMonth(category, daysInMonth){
    budgets are scaled to the month). For the current month it also shows a pace warning and
    how much is safe to spend per day for the rest of the month. */
 function renderBudgetCard(month, entries){
-  const tip = infoIcon('Compares Outgoing spend with your budgets for this month. The overall budget covers every Outgoing entry. Weekly budgets are scaled to the month (amount x days in month / 7) and daily budgets (amount x days in month). Green is under 80%, yellow is 80-100%, red is over. For the current month: "Safe to spend" = money left divided by the days left including today (for weekly and daily budgets, never more than the budget\'s own per-day rate); once 5 days have passed, a warning appears if your pace so far (spend divided by days elapsed, times days in the month) projects past a budget; weekly and daily budgets also show this week\'s or today\'s spend.');
+  const tip = infoIcon('Compares Outgoing spend with your budgets for this month. The overall budget covers every Outgoing entry. Weekly budgets are scaled to the month (amount x days in month / 7) and daily budgets (amount x days in month). Green is under 80%, yellow is 80-100%, red is over. For the current month: "Safe to spend" = money left divided by the days left including today (for weekly and daily budgets, never more than the budget\'s own per-day rate); once 5 days have passed, a warning appears if your pace so far (spend divided by days elapsed, times days in the month) projects past a budget; weekly and daily budgets also show this week\'s or today\'s spend. Spending in categories without a budget appears in a "No budget set" row at the bottom, with its share of your total spending.');
   const overallBudget = state.monthlyBudget > 0 ? state.monthlyBudget : 0;
   const budgeted = state.categories.filter(c => c.budget > 0);
   if(budgeted.length === 0 && !overallBudget){
@@ -1921,11 +1921,38 @@ function renderBudgetCard(month, entries){
       </div>`;
   }).join('');
 
+  // Spending in categories that have no budget, so nothing hides outside the limits.
+  const budgetedIds = new Set(budgeted.map(c => c.id));
+  const unbudgetedByCategory = {};
+  entries.filter(e => e.type === 'outgoing' && !budgetedIds.has(e.categoryId)).forEach(e => {
+    unbudgetedByCategory[e.categoryId] = (unbudgetedByCategory[e.categoryId] || 0) + e.amount;
+  });
+  const unbudgetedList = Object.entries(unbudgetedByCategory).sort((a, b) => b[1] - a[1]);
+  let unbudgetedHtml = '';
+  if(unbudgetedList.length > 0){
+    const unbudgetedTotal = unbudgetedList.reduce((sum, [, amount]) => sum + amount, 0);
+    const totalOutgoing = entries.filter(e => e.type === 'outgoing').reduce((sum, e) => sum + e.amount, 0);
+    const share = totalOutgoing > 0 ? unbudgetedTotal / totalOutgoing * 100 : 0;
+    const top = unbudgetedList.slice(0, 3)
+      .map(([id, amount]) => `${escapeHtml((getCategory(id) || {}).name || 'Unknown')} ${fmtMoney(amount)}`).join(', ');
+    const more = unbudgetedList.length > 3 ? `, +${unbudgetedList.length - 3} more` : '';
+    unbudgetedHtml = `
+      <div style="margin-top:6px;padding-top:14px;border-top:1px solid var(--border-muted);">
+        <div class="flex-between" style="font-size:12px;margin-bottom:4px;gap:10px;">
+          <span><strong>No budget set</strong> <span class="muted">· ${unbudgetedList.length} categor${unbudgetedList.length === 1 ? 'y' : 'ies'}</span></span>
+          <span style="font-family:var(--mono);white-space:nowrap;">${fmtMoney(unbudgetedTotal)} (${share.toFixed(0)}% of spending)</span>
+        </div>
+        <div class="bar-track"><div class="bar-fill" style="background:var(--text-muted);width:${Math.min(share, 100)}%;"></div></div>
+        <div class="hint">${top}${more}</div>
+      </div>`;
+  }
+
   return `
     <div class="card" style="margin-top:16px;">
       <h3>Budgets${tip}</h3>
       ${headline}
       ${rowsHtml}
+      ${unbudgetedHtml}
     </div>`;
 }
 
