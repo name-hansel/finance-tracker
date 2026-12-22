@@ -536,7 +536,10 @@
 
       <div>
       <div class="card">
-        <h2>Categories</h2>
+        <div class="flex-between" style="margin-bottom:12px;gap:10px;">
+          <h2 style="margin:0;">Categories</h2>
+          <button type="button" class="btn btn-sm" id="btnSuggestBudgets" title="Suggest budgets from your spending in the last 3 completed months">Suggest budgets</button>
+        </div>
         <div class="field">
           <label for="overallBudget">Overall monthly budget (optional)</label>
           <div class="input-currency" style="max-width:200px;"><input type="number" step="0.01" min="0" id="overallBudget" placeholder="None"></div>
@@ -1032,6 +1035,105 @@ document.getElementById('categoryForm').addEventListener('submit', e=>{
   renderMasterData();
   showToast('Category added');
 });
+
+/* Budget suggestions: average monthly Outgoing spend over the last (up to) 3 month sheets that
+   are before the current calendar month, so a part-way month does not drag the average down.
+   Only categories without a budget are suggested; the overall budget only if none is set. */
+function getBudgetSuggestions(){
+  const currentLabel = getLocalDateString().slice(0, 7);
+  const completed = state.months
+    .filter(month => month.label < currentLabel)
+    .sort((a, b) => b.label.localeCompare(a.label))
+    .slice(0, 3);
+  if(completed.length === 0) return null;
+
+  const totals = {};
+  let overallTotal = 0;
+  completed.forEach(month => month.entries.filter(e => e.type === 'outgoing').forEach(e => {
+    totals[e.categoryId] = (totals[e.categoryId] || 0) + e.amount;
+    overallTotal += e.amount;
+  }));
+
+  const roundNice = value => {
+    const step = value >= 5000 ? 500 : value >= 1000 ? 100 : value >= 200 ? 50 : value >= 20 ? 10 : 1;
+    return Math.max(step, Math.round(value / step) * step);
+  };
+  const rows = state.categories
+    .filter(c => !(c.budget > 0) && totals[c.id] > 0)
+    .map(c => ({ id: c.id, name: c.name, amount: roundNice(totals[c.id] / completed.length) }))
+    .sort((a, b) => b.amount - a.amount);
+  const overall = !(state.monthlyBudget > 0) && overallTotal > 0 ? roundNice(overallTotal / completed.length) : 0;
+  return { labels: completed.map(m => m.label).reverse(), rows, overall };
+}
+
+function showBudgetSuggestions(){
+  const suggestions = getBudgetSuggestions();
+  if(!suggestions){
+    showToast('Needs at least one completed month sheet (a month before the current one)');
+    return;
+  }
+  if(suggestions.rows.length === 0 && !suggestions.overall){
+    showToast('Every category with spending already has a budget');
+    return;
+  }
+
+  const root = $('modalRoot');
+  const rowHtml = (key, label, amount) => `
+    <tr>
+      <td style="width:28px;"><input type="checkbox" data-sug-check="${key}" checked style="width:auto;"></td>
+      <td>${label}</td>
+      <td class="num"><div class="input-currency" style="width:120px;display:inline-block;"><input type="number" step="0.01" min="0" value="${amount}" data-sug-amount="${key}"></div></td>
+    </tr>`;
+  const rangeText = suggestions.labels.length === 1
+    ? fmtMonthLabel(suggestions.labels[0])
+    : `${fmtMonthLabel(suggestions.labels[0])} to ${fmtMonthLabel(suggestions.labels[suggestions.labels.length - 1])}`;
+
+  root.innerHTML = `
+    <div class="modal-backdrop">
+      <div class="modal" style="max-width:520px;max-height:85vh;overflow:auto;" role="dialog" aria-modal="true">
+        <h3>Suggested budgets</h3>
+        <p class="muted">Average monthly spending over ${escapeHtml(rangeText)} (${suggestions.labels.length} month${suggestions.labels.length === 1 ? '' : 's'}), rounded. Edit any amount or untick what you don't want. Categories that already have a budget are left alone.</p>
+        <table>
+          <tbody>
+            ${suggestions.overall ? rowHtml('__overall__', '<strong>Overall monthly budget</strong>', suggestions.overall) : ''}
+            ${suggestions.rows.map(r => rowHtml(r.id, escapeHtml(r.name) + ' <span class="muted">per month</span>', r.amount)).join('')}
+          </tbody>
+        </table>
+        <div class="modal-actions">
+          <button class="btn" id="suggestCancel">Cancel</button>
+          <button class="btn btn-primary" id="suggestApply">Apply selected</button>
+        </div>
+      </div>
+    </div>`;
+
+  $('suggestCancel').onclick = () => { root.innerHTML = ''; };
+  $('suggestApply').onclick = () => {
+    let applied = 0;
+    root.querySelectorAll('[data-sug-check]').forEach(box => {
+      if(!box.checked) return;
+      const key = box.dataset.sugCheck;
+      const amount = parseFloat(root.querySelector(`[data-sug-amount="${key}"]`).value);
+      if(!(amount > 0)) return;
+      if(key === '__overall__'){
+        state.monthlyBudget = amount;
+        applied++;
+      } else {
+        const category = getCategory(key);
+        if(category){
+          category.budget = amount;
+          category.period = 'monthly';
+          applied++;
+        }
+      }
+    });
+    root.innerHTML = '';
+    renderMasterData();
+    renderDashboard();
+    showToast(applied > 0 ? `${applied} budget${applied === 1 ? '' : 's'} set` : 'No budgets were applied');
+  };
+}
+
+$('btnSuggestBudgets').addEventListener('click', showBudgetSuggestions);
 
 $('overallBudget').addEventListener('change', e=>{
   const value = parseFloat(e.target.value);
