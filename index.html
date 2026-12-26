@@ -364,6 +364,28 @@
     .modal td{padding:8px 4px;overflow-wrap:anywhere;}
     .modal{padding:14px;}
   }
+  /* ---------- Mobile: Dashboard ---------- */
+  @media(max-width:600px){
+    #dashboardContent .month-selector{flex-wrap:nowrap;overflow-x:auto;margin-bottom:12px;padding-bottom:4px;}
+    #dashboardContent .month-chip{flex:none;min-height:36px;}
+    #dashboardContent .grid{grid-template-columns:minmax(0,1fr);gap:8px;margin-top:0 !important;margin-bottom:12px !important;}
+    #dashboardContent .grid-3,#dashboardContent .grid-4{grid-template-columns:repeat(2,minmax(0,1fr));}
+    #dashboardContent .grid-3 > :last-child:nth-child(odd){grid-column:1 / -1;}
+    #dashboardContent .stat{padding:10px;min-width:0;}
+    #dashboardContent .stat .value{font-size:15px;overflow-wrap:anywhere;}
+    #dashboardContent .card{padding:12px;margin-top:0 !important;margin-bottom:12px !important;}
+    #dashboardContent .grid .card{margin-bottom:0 !important;}
+    #dashboardContent .card h3{font-size:12px;}
+    #dashboardContent .card .flex-between{flex-direction:column;align-items:flex-start;gap:2px !important;}
+    #dashboardContent .bar-row{gap:8px;}
+    #dashboardContent .bar-label{width:64px;}
+    #dashboardContent .bar-value{width:auto;}
+    #categoryPieChart svg{margin:0 auto;}
+    /* Tooltips open as a sheet at the bottom so they never run off the screen */
+    .info-icon{width:18px;height:18px;}
+    .info-icon .info-tooltip{position:fixed;left:12px;right:12px;bottom:12px;width:auto;transform:none;}
+    .info-icon .info-tooltip::after{display:none;}
+  }
 </style>
 </head>
 <body>
@@ -1952,6 +1974,10 @@ function renderDashboard(){
 
   document.getElementById('dashboardContent').innerHTML = html;
 
+  // Keep the selected month visible when the chips scroll sideways (phones).
+  const activeChip = document.querySelector('#dashboardContent .month-chip.active');
+  if(activeChip) activeChip.parentElement.scrollLeft = activeChip.offsetLeft - activeChip.parentElement.offsetLeft;
+
   document.querySelectorAll('[data-dm]').forEach(btn=>{
     btn.addEventListener('click', ()=>{ dashboardSelectedMonth = btn.dataset.dm; renderDashboard(); });
   });
@@ -2259,6 +2285,10 @@ function computeBalancesUpTo(monthLabel){
 
 /* ---- simple SVG charts, no libraries ---- */
 
+/* Charts use a narrower drawing on phones so their labels stay readable. */
+const narrowScreen = window.matchMedia('(max-width:600px)');
+narrowScreen.addEventListener('change', ()=>renderDashboard());
+
 function drawCategoryPieChart(containerId, items){
   const el = document.getElementById(containerId);
   if(!el) return;
@@ -2314,7 +2344,7 @@ function drawCategoryPieChart(containerId, items){
 function drawCategoryTrendChart(containerId, months, categories, categoryTrend){
   const el = document.getElementById(containerId);
   if(months.length===0 || categories.length===0){ el.innerHTML = '<p class="muted">Not enough data yet.</p>'; return; }
-  const w=680,h=240,padL=50,padB=30,padT=10,padR=28;
+  const w=narrowScreen.matches?330:680,h=240,padL=50,padB=30,padT=10,padR=28;
   const chartW = w-padL-padR, chartH = h-padT-padB;
   let maxVal=0;
   categories.forEach(c=> months.forEach(m=> maxVal = Math.max(maxVal, (categoryTrend[c]&&categoryTrend[c][m])||0) ));
@@ -2358,7 +2388,7 @@ function drawCategoryTrendChart(containerId, months, categories, categoryTrend){
 function drawTrendChart(containerId, months, inArr, outArr, netArr){
   const el = document.getElementById(containerId);
   if(months.length===0){ el.innerHTML='<p class="muted">No data yet.</p>'; return; }
-  const w=680,h=240,padL=55,padB=30,padT=10,padR=28;
+  const w=narrowScreen.matches?330:680,h=240,padL=55,padB=30,padT=10,padR=28;
   const chartW=w-padL-padR, chartH=h-padT-padB;
   const allVals = [...inArr, ...outArr, ...netArr];
   const maxVal = Math.max(...allVals, 1);
@@ -2377,7 +2407,10 @@ function drawTrendChart(containerId, months, inArr, outArr, netArr){
   }
   const labelStep = months.length > 8 ? Math.ceil(months.length/8) : 1;
   months.forEach((m,i)=>{
-    if(i % labelStep !== 0 && i !== months.length-1) return;
+    if(narrowScreen.matches){
+      // count back from the latest month so the last two labels never collide
+      if((months.length-1-i) % Math.ceil(months.length/4) !== 0) return;
+    } else if(i % labelStep !== 0 && i !== months.length-1) return;
     const x = padL + xStep*i;
     svg += `<text x="${x}" y="${h-8}" font-size="10" fill="var(--text-muted)" text-anchor="middle">${fmtMonthShort(m)}</text>`;
   });
