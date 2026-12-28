@@ -303,6 +303,7 @@
   }
 
   .month-chips{display:contents;}
+  .entry-fab,.entry-sheet-close,.entry-sheet-backdrop,.entry-filter-toggle{display:none;} /* phones only */
 
   .comment-cell {
       max-width: 220px;
@@ -442,6 +443,32 @@
 
     .modal.welcome-modal{max-height:90vh;max-height:90dvh;overflow:auto;}
   }
+  /* ---------- Mobile: entry form as a popup ---------- */
+  @media(max-width:600px){
+    #view-entries{padding-bottom:64px;}
+    #monthHeading{display:none;} /* the selected month chip already says it */
+    .entry-filter-toggle{display:inline-block;min-height:36px;}
+    #entriesCard:not(.show-filters) .grid-4,#entriesCard:not(.show-filters) .grid-4 + .field{display:none !important;}
+    #view-entries .entry-form-card{display:none;}
+    body.entry-sheet-open{overflow:hidden;}
+    body.entry-sheet-open #view-entries .entry-form-card{
+      display:block;position:fixed;left:0;right:0;bottom:0;z-index:45;margin:0;
+      max-height:92vh;max-height:92dvh;overflow:auto;overscroll-behavior:contain;
+      border-width:1px 0 0;border-radius:14px 14px 0 0;padding-bottom:max(12px,env(safe-area-inset-bottom));
+      box-shadow:0 -8px 30px rgba(0,0,0,.25);
+    }
+    body.entry-sheet-open .entry-sheet-backdrop{display:block;position:fixed;inset:0;background:rgba(27,31,36,.45);z-index:44;}
+    .entry-sheet-close{display:block;position:absolute;top:4px;right:6px;width:40px;height:40px;font-size:18px;}
+    .entry-fab{
+      display:block;position:fixed;right:16px;bottom:max(16px,env(safe-area-inset-bottom));z-index:41;
+      min-height:48px;border-radius:2em !important;padding:0 20px !important;font-size:14px !important;
+      box-shadow:0 4px 14px rgba(0,0,0,.28);
+    }
+    /* Keep messages clear of the button and of the popup's Save row */
+    body:has(#view-entries.active) .toast{bottom:80px;}
+    body.entry-sheet-open .toast{top:12px;bottom:auto;}
+    #entriesCard.fullscreen{padding-bottom:80px !important;}
+  }
 </style>
 </head>
 <body>
@@ -507,10 +534,13 @@
     </div>
 
     <div id="monthContent" style="display:none;">
+      <button type="button" class="btn btn-primary entry-fab" id="btnOpenEntrySheet">+ Add Entry</button>
+      <div class="entry-sheet-backdrop" id="entrySheetBackdrop"></div>
       <h2 id="monthHeading" style="margin:0 0 12px 0;"></h2>
       <div class="grid grid-2 entries-layout">
         <div class="card entry-form-card">
           <h2 id="entryFormTitle">Add Entry</h2>
+          <button type="button" class="icon-btn entry-sheet-close" id="btnCloseEntrySheet" aria-label="Close">✕</button>
           <form id="entryForm">
             <div class="field-row entry-type-date-row">
               <div class="field">
@@ -579,6 +609,7 @@
             <h2 style="margin:0;">Entries</h2>
             <div style="display:flex;align-items:center;gap:10px;">
               <span class="muted" id="entryCount"></span>
+              <button type="button" class="btn btn-sm entry-filter-toggle" id="btnToggleFilters" aria-expanded="false">Filter &amp; sort</button>
               <button type="button" class="icon-btn" id="btnExpandEntries" title="Expand to full screen" style="font-size:16px;">⤢</button>
             </div>
           </div>
@@ -1456,6 +1487,14 @@ document.getElementById('sortEntries').addEventListener('change', e=>{
   renderEntryTable();
 });
 
+// Phones: filters are folded away. The dot shows that some filter is still applied.
+$('btnToggleFilters').addEventListener('click', ()=>{
+  const open = $('entriesCard').classList.toggle('show-filters');
+  const filtered = entryFilters.type !== 'all' || entryFilters.account !== 'all' || entryFilters.category !== 'all' || !!entryFilters.search;
+  $('btnToggleFilters').setAttribute('aria-expanded', String(open));
+  $('btnToggleFilters').textContent = open ? 'Hide filters' : 'Filter & sort' + (filtered ? ' •' : '');
+});
+
 document.getElementById('btnExpandEntries').addEventListener('click', ()=>{
   entriesFullscreen = !entriesFullscreen;
   applyFullscreenState();
@@ -1485,7 +1524,9 @@ function applyFullscreenState(){
 }
 
 document.addEventListener('keydown', (e)=>{
-  if(e.key === 'Escape' && entriesFullscreen){
+  if(e.key === 'Escape' && document.body.classList.contains('entry-sheet-open')){
+    closeEntrySheet();
+  } else if(e.key === 'Escape' && entriesFullscreen){
     entriesFullscreen = false;
     applyFullscreenState();
   }
@@ -1581,6 +1622,23 @@ function resetEntryForm(keepValues=false){
 document.getElementById('btnClearEntry').addEventListener('click', resetEntryForm);
 document.getElementById('btnCancelEdit').addEventListener('click', resetEntryForm);
 
+/* On phones the entry form is a popup (see the CSS), so the list stays at the top. */
+function openEntrySheet(){
+  document.body.classList.add('entry-sheet-open');
+}
+
+// Closing while editing drops the edit; a half-typed new entry is kept for next time.
+function closeEntrySheet(){
+  if(!document.body.classList.contains('entry-sheet-open')) return;
+  document.body.classList.remove('entry-sheet-open');
+  if(editingEntryId) resetEntryForm(true);
+}
+
+$('btnOpenEntrySheet').addEventListener('click', openEntrySheet);
+$('btnCloseEntrySheet').addEventListener('click', closeEntrySheet);
+$('entrySheetBackdrop').addEventListener('click', closeEntrySheet);
+$('btnCancelEdit').addEventListener('click', closeEntrySheet);
+
 document.getElementById('entryForm').addEventListener('submit', e=>{
   e.preventDefault();
   const month = getMonth(currentMonthId);
@@ -1627,6 +1685,7 @@ document.getElementById('entryForm').addEventListener('submit', e=>{
 
   resetEntryForm(true);
   renderEntryTable();
+  closeEntrySheet();
 });
 
 /* Budget check at save time. Weekly and daily category budgets are judged against the entry's
@@ -1856,9 +1915,7 @@ function loadEntryForEdit(id){
   document.getElementById('entryFormTitle').textContent = 'Edit Entry';
   document.getElementById('btnCancelEdit').style.display='inline-block';
   if(narrowScreen.matches){
-    // On phones the form sits below the header and balances, so scroll to the form itself.
-    if(entriesFullscreen){ entriesFullscreen = false; applyFullscreenState(); }
-    document.querySelector('.entry-form-card').scrollIntoView({behavior:'smooth'});
+    openEntrySheet();
   } else {
     window.scrollTo({top:0, behavior:'smooth'});
   }
@@ -2356,7 +2413,7 @@ function computeBalancesUpTo(monthLabel){
 
 /* Charts use a narrower drawing on phones so their labels stay readable. */
 const narrowScreen = window.matchMedia('(max-width:600px)');
-narrowScreen.addEventListener('change', ()=>renderDashboard());
+narrowScreen.addEventListener('change', ()=>{ closeEntrySheet(); renderDashboard(); });
 
 function drawCategoryPieChart(containerId, items){
   const el = document.getElementById(containerId);
