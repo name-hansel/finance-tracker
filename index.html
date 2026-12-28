@@ -303,7 +303,7 @@
   }
 
   .month-chips{display:contents;}
-  .entry-fab,.entry-sheet-close,.entry-sheet-backdrop,.entry-filter-toggle,.entry-tap-hint,#btnDeleteEntry{display:none;} /* phones only */
+  .entry-fab,.entry-sheet-close,.entry-sheet-backdrop,.entry-filter-toggle,.entry-tap-hint,#btnDeleteEntry,.menu-toggle{display:none;} /* phones only */
 
   .comment-cell {
       max-width: 220px;
@@ -313,15 +313,21 @@
     }
   /* ---------- Mobile: shared header/nav + Master Data ---------- */
   @media(max-width:600px){
-    header.topbar{position:static;flex-direction:column;align-items:stretch;gap:10px;padding:10px 12px;}
-    .topbar-actions{display:grid;grid-template-columns:repeat(6,1fr);gap:8px;}
-    .topbar-actions .currency-selector{grid-column:span 3;width:100%;max-width:none;min-width:0;}
-    .topbar-actions #btnThemeToggle{grid-column:span 2;}
-    .topbar-actions #btnHelp{grid-column:span 1;}
-    .topbar-actions .export-action{grid-column:span 3;order:1;}
+    /* One-line header: the actions live in a ⋮ menu */
+    header.topbar{position:relative;padding:8px 12px;}
+    .menu-toggle{display:block;position:relative;width:40px;height:40px;padding:0 !important;font-size:20px !important;line-height:1;}
+    .menu-toggle.due::after{content:"";position:absolute;top:-4px;right:-4px;width:9px;height:9px;border-radius:50%;background:var(--red);border:2px solid var(--panel);}
+    .topbar-actions{
+      display:none;position:absolute;right:12px;top:calc(100% - 2px);z-index:30;width:240px;max-width:calc(100vw - 24px);
+      flex-direction:column;gap:6px;padding:8px;background:var(--panel);
+      border:1px solid var(--border);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.2);
+    }
+    header.topbar.menu-open .topbar-actions{display:flex;}
+    .topbar-actions .currency-selector{width:100%;max-width:none;min-width:0;font-size:16px;}
+    .topbar-actions .btn,.topbar-actions select{min-height:44px;}
     .topbar-actions .export-action .btn{width:100%;}
-    .topbar-actions #btnImport{grid-column:span 3;order:1;}
-    .topbar-actions .btn,.topbar-actions select{min-height:40px;padding-left:6px;padding-right:6px;}
+    .topbar-actions .btn{text-align:left;padding-left:12px;}
+    #btnHelp::after{content:" Getting started";}
 
     nav.tabs{flex-wrap:wrap;gap:0;padding:0 12px;}
     nav.tabs button{flex:1;min-height:44px;}
@@ -484,7 +490,8 @@
 
 <header class="topbar">
   <h1><span class="logo">₹</span> Finance Tracker</h1>
-  <div class="topbar-actions">
+  <button type="button" class="btn menu-toggle" id="btnMenu" aria-label="Menu" aria-expanded="false" aria-controls="topbarActions">⋮</button>
+  <div class="topbar-actions" id="topbarActions">
     <select id="currencySelector" class="currency-selector" aria-label="Currency symbol" title="Currency symbol">
       <option value="₹">₹ Rupee (INR)</option>
       <option value="$">$ Dollar (USD)</option>
@@ -917,7 +924,7 @@ function showWelcomeModal(){
           <li><span class="step-num">3</span><div><strong>Create a month sheet.</strong> Open the <em>Entries</em> tab and click <em>+ New Month</em>. Each month gets its own sheet.</div></li>
           <li><span class="step-num">4</span><div><strong>Add entries.</strong> Log incoming money, outgoing spends, or transfers between your accounts. Then check the <em>Dashboard</em> for insights.</div></li>
         </ol>
-        <p class="welcome-note">Your data never leaves this browser, so use <strong>Export JSON</strong> regularly to keep a backup. You can reopen this guide anytime with the <strong>?</strong> button at the top.</p>
+        <p class="welcome-note">Your data never leaves this browser, so use <strong>Export JSON</strong> regularly to keep a backup. You can reopen this guide anytime with the ${narrowScreen.matches ? '<strong>⋮</strong> menu' : '<strong>?</strong> button'} at the top.</p>
         <div class="modal-actions">
           <button class="btn btn-primary" id="welcomeGotIt">Got it, let's start</button>
         </div>
@@ -1046,6 +1053,7 @@ function updateExportReminder(){
   if(!dot) return;
   const due = isExportReminderDue();
   dot.style.display = due ? 'block' : 'none';
+  $('btnMenu').classList.toggle('due', due); // the dot is hidden inside the menu on phones
   const hint = due ? 'Your JSON export is due' : 'JSON export is up to date';
   dot.title = hint;
   dot.dataset.tooltip = hint;
@@ -2707,6 +2715,18 @@ renderDashboard();
 updateExportReminder();
 
 document.getElementById('btnHelp').addEventListener('click', showWelcomeModal);
+
+// Phones: the header actions open from the ⋮ button and close after use.
+function setMenuOpen(open){
+  document.querySelector('header.topbar').classList.toggle('menu-open', open);
+  $('btnMenu').setAttribute('aria-expanded', String(open));
+}
+$('btnMenu').addEventListener('click', ()=>setMenuOpen($('btnMenu').getAttribute('aria-expanded') !== 'true'));
+document.addEventListener('click', e=>{
+  if(!e.target.closest('#btnMenu, #topbarActions') || e.target.closest('#topbarActions button')) setMenuOpen(false);
+});
+$('currencySelector').addEventListener('change', ()=>setMenuOpen(false));
+document.addEventListener('keydown', e=>{ if(e.key === 'Escape') setMenuOpen(false); });
 
 // First visit only. Anyone who already has entries saved is an existing user, so skip them.
 // (Master data alone doesn't count: the app autosaves its default accounts/categories on first load.)
