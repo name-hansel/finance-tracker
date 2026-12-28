@@ -302,6 +302,8 @@
     .entries-balance-header .account-balance-card{flex:0 0 160px;}
   }
 
+  .month-chips{display:contents;}
+
   .comment-cell {
       max-width: 220px;
       overflow: hidden;
@@ -385,6 +387,60 @@
     .info-icon{width:18px;height:18px;}
     .info-icon .info-tooltip{position:fixed;left:12px;right:12px;bottom:12px;width:auto;transform:none;}
     .info-icon .info-tooltip::after{display:none;}
+  }
+  /* ---------- Mobile: Entries ---------- */
+  @media(max-width:600px){
+    /* Balances: share the width instead of scrolling sideways */
+    .entries-balance-header .account-balance-strip{padding:8px 12px;}
+    .entries-balance-header .account-balance-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(96px,1fr));gap:6px 4px;overflow:visible;}
+    .entries-balance-header .account-balance-card{max-width:none;padding:2px 0;}
+    .entries-balance-header .account-balance-value{font-size:12px;overflow-wrap:anywhere;}
+    @media(max-width:360px){.entries-balance-header .account-balance-value{font-size:11px;letter-spacing:-.03em;}}
+
+    /* Year filter and New Month on one row, months in a swipeable row below */
+    #monthSelector{justify-content:space-between;margin-bottom:12px;}
+    #monthSelector #yearFilter{min-height:36px;}
+    #monthSelector #btnAddMonth{min-height:36px;margin-left:auto;}
+    #monthSelector .month-chips{display:flex;order:1;flex:0 0 100%;min-width:0;gap:8px;overflow-x:auto;padding-bottom:4px;}
+    #monthSelector .month-chip{flex:none;min-height:36px;}
+    #monthSelector [data-del-month]{min-width:28px;min-height:28px;}
+    #monthHeading{font-size:18px;}
+
+    #view-entries .entries-layout{grid-template-columns:minmax(0,1fr);gap:0;}
+    #view-entries .card{padding:12px;margin-bottom:12px;min-width:0;}
+    #view-entries input,#view-entries select{font-size:16px;min-height:40px;min-width:0;} /* 16px stops iOS zooming on focus */
+    #view-entries .entry-type-date-row{flex-direction:column;gap:0;}
+    #view-entries .entry-type-date-row > .field:first-child{flex:none;}
+    #view-entries .date-nav-btn{width:40px;height:40px;flex:none;font-size:18px;}
+    #entryForm .btn{min-height:44px;}
+    #entryForm .btn-primary{padding-left:24px;padding-right:24px;}
+
+    #entriesCard .grid-4{grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);}
+    #entriesCard .grid-4 select{padding-left:6px;padding-right:2px;}
+    #btnExpandEntries{width:40px;height:40px;}
+    #view-entries #entryTableWrap{max-height:none !important;}
+
+    /* Each entry becomes a small card: date, category + amount, account + actions, comment */
+    #entriesCard table,#entriesCard tbody{display:block;}
+    #entriesCard thead{display:none;}
+    #entriesCard tbody tr{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:8px;row-gap:2px;align-items:center;padding:8px 0;border-bottom:1px solid var(--border-muted);}
+    #entriesCard tbody tr:hover{background:transparent;}
+    #entriesCard tbody tr.date-group-start{border-top:2px solid var(--border);}
+    #entriesCard td{display:block;padding:0;border:0 !important;min-width:0;overflow-wrap:anywhere;}
+    #entriesCard td:empty{display:none;}
+    #entriesCard td:nth-child(1){grid-column:1 / -1;grid-row:1;font-size:12px;font-weight:600;color:var(--text-muted);}
+    #entriesCard td:nth-child(2){grid-column:1;grid-row:3;}
+    #entriesCard td:nth-child(3){grid-column:1;grid-row:2;}
+    #entriesCard td:nth-child(4){grid-column:1 / -1;grid-row:4;max-width:none;white-space:normal;}
+    #entriesCard td:nth-child(5){grid-column:2;grid-row:2;font-size:15px;}
+    #entriesCard td:nth-child(6){grid-column:2;grid-row:3;text-align:right;}
+    #entriesCard td .icon-btn{width:40px;height:36px;font-size:16px;}
+
+    /* Full screen uses the whole phone and scrolls as one */
+    #entriesCard.fullscreen{top:0;left:0;right:0;bottom:0;margin:0;border:0;border-radius:0;display:block;overflow:auto;}
+    #entriesCard.fullscreen #entryTableWrap{overflow:visible !important;}
+
+    .modal.welcome-modal{max-height:90vh;max-height:90dvh;overflow:auto;}
   }
 </style>
 </head>
@@ -1250,12 +1306,12 @@ function renderEntriesView(){
 
   const sortedMonths = entriesYearFilter==='all' ? allMonths : allMonths.filter(m=>m.label.slice(0,4)===entriesYearFilter);
 
-  sel.innerHTML = yearFilterHtml + sortedMonths.map(m=>`
+  sel.innerHTML = yearFilterHtml + '<div class="month-chips">' + sortedMonths.map(m=>`
     <span class="month-chip ${m.id===currentMonthId?'active':''}" data-month="${m.id}" style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;">
       ${fmtMonthLabel(m.label)}
       <button class="icon-btn" data-del-month="${m.id}" title="Delete month sheet" style="padding:0;line-height:1;color:inherit;opacity:.7;">✕</button>
     </span>
-  `).join('') + `<button class="btn btn-sm" id="btnAddMonth">+ New Month</button>`;
+  `).join('') + `</div><button class="btn btn-sm" id="btnAddMonth">+ New Month</button>`;
 
   const yf = document.getElementById('yearFilter');
   if(yf) yf.addEventListener('change', ()=>{ entriesYearFilter = yf.value; renderEntriesView(); });
@@ -1310,6 +1366,13 @@ function renderEntriesView(){
 
   if(!currentMonthId || !getMonth(currentMonthId) || !sortedMonths.some(m=>m.id===currentMonthId)){
     currentMonthId = sortedMonths[0].id;
+    sel.querySelector(`[data-month="${currentMonthId}"]`)?.classList.add('active');
+  }
+  // Keep the selected month visible when the chips scroll sideways (phones).
+  const chipRow = sel.querySelector('.month-chips'), activeChip = chipRow.querySelector('.month-chip.active');
+  if(activeChip){
+    const overflow = activeChip.getBoundingClientRect().right - chipRow.getBoundingClientRect().right;
+    if(overflow > 0) chipRow.scrollLeft += overflow;
   }
 
   document.getElementById('monthContent').style.display='block';
@@ -1792,7 +1855,13 @@ function loadEntryForEdit(id){
   }
   document.getElementById('entryFormTitle').textContent = 'Edit Entry';
   document.getElementById('btnCancelEdit').style.display='inline-block';
-  window.scrollTo({top:0, behavior:'smooth'});
+  if(narrowScreen.matches){
+    // On phones the form sits below the header and balances, so scroll to the form itself.
+    if(entriesFullscreen){ entriesFullscreen = false; applyFullscreenState(); }
+    document.querySelector('.entry-form-card').scrollIntoView({behavior:'smooth'});
+  } else {
+    window.scrollTo({top:0, behavior:'smooth'});
+  }
 }
 
 /* ============================= DASHBOARD ============================= */
