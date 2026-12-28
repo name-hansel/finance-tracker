@@ -303,7 +303,7 @@
   }
 
   .month-chips{display:contents;}
-  .entry-fab,.entry-sheet-close,.entry-sheet-backdrop,.entry-filter-toggle,#btnDeleteEntry,.menu-toggle,.month-pick,.month-delete,.header-updated,.md-tabs{display:none;} /* phones only */
+  .entry-fab,.entry-sheet-close,.entry-sheet-backdrop,.entry-filter-toggle,#btnDeleteEntry,.menu-toggle,.month-pick,.month-delete,.header-updated,.md-tabs,.cat-summary,.cat-add{display:none;} /* phones only */
 
   .comment-cell {
       max-width: 220px;
@@ -507,6 +507,24 @@
     #view-masterdata .card h2{display:none;} /* the tab already names the section */
     .md-categories > .flex-between{justify-content:flex-end !important;}
     .md-accounts tbody tr:first-child{padding-top:0 !important;}
+  }
+  /* ---------- Mobile: one row per category, edited in a popup ---------- */
+  @media(max-width:600px){
+    #categoryForm{display:none;}
+    .cat-add{display:block;flex:none;width:40px;height:40px;padding:0 !important;font-size:22px !important;line-height:1;}
+    #view-masterdata #categoriesTableBody tr{display:flex;align-items:center;padding:0;min-height:48px;cursor:pointer;}
+    #view-masterdata #categoriesTableBody tr:active{background:var(--bg);}
+    #view-masterdata #categoriesTableBody td:not(:first-child){display:none;}
+    #view-masterdata #categoriesTableBody td:first-child{display:flex;flex:1;justify-content:space-between;align-items:center;gap:10px;}
+    .cat-summary{display:block;flex:none;font-weight:400;font-size:13px;color:var(--text-muted);}
+
+    .modal-backdrop.cat-sheet{align-items:flex-end;bottom:var(--kb,0px);}
+    .cat-sheet .modal{width:100%;max-width:none;max-height:calc(var(--vvh,100vh) - 8px);overflow:auto;border-width:1px 0 0;border-radius:14px 14px 0 0;padding:14px 12px max(12px,env(safe-area-inset-bottom));}
+    .cat-sheet h3{margin:0 0 12px;overflow-wrap:anywhere;}
+    .cat-sheet input,.cat-sheet select{font-size:16px;min-height:44px;}
+    .cat-sheet .input-currency{width:100% !important;}
+    .cat-sheet .btn{min-height:44px;}
+    body:has(.cat-sheet) #toastRoot .toast{top:12px;bottom:auto;}
   }
 </style>
 </head>
@@ -752,6 +770,7 @@
         <div class="flex-between" style="margin-bottom:12px;gap:10px;">
           <h2 style="margin:0;">Categories</h2>
           <button type="button" class="btn btn-sm" id="btnSuggestBudgets" title="Suggest budgets from your spending in the last 3 completed months">Suggest budgets</button>
+          <button type="button" class="btn cat-add" id="btnAddCategoryPhone" title="New category" aria-label="New category">+</button>
         </div>
         <div class="field">
           <label for="overallBudget">Overall monthly budget (optional)</label>
@@ -1173,7 +1192,7 @@ function renderMasterData(){
     const period = BUDGET_PERIODS[c.period] ? c.period : 'monthly';
     return `
     <tr>
-      <td>${escapeHtml(c.name)}</td>
+      <td>${escapeHtml(c.name)}<span class="cat-summary">${c.budget > 0 ? `${fmtMoney(c.budget)} per ${BUDGET_PERIODS[period].label}` : 'No budget'}</span></td>
       <td class="num">
         <div class="input-currency" style="width:110px;display:inline-block;">
           <input type="number" step="0.01" min="0" value="${c.budget > 0 ? c.budget : ''}" placeholder="None" data-cat-budget="${c.id}">
@@ -1226,6 +1245,72 @@ function renderMasterData(){
 
   saveState();
 }
+
+/* Phones: tap a category (or +) to edit it in a popup. Pass no id to create one. */
+function openCategorySheet(id){
+  const category = id ? getCategory(id) : null;
+  const period = category && BUDGET_PERIODS[category.period] ? category.period : 'monthly';
+  const root = $('modalRoot');
+  const close = () => { root.innerHTML = ''; };
+  root.innerHTML = `
+    <div class="modal-backdrop cat-sheet">
+      <form class="modal" role="dialog" aria-modal="true" aria-labelledby="catSheetTitle">
+        <h3 id="catSheetTitle">${category ? escapeHtml(category.name) : 'New category'}</h3>
+        ${category ? '' : '<div class="field"><label for="catSheetName">Name</label><input type="text" id="catSheetName" placeholder="e.g. Groceries"></div>'}
+        <div class="field"><label for="catSheetBudget">Budget (optional)</label><div class="input-currency"><input type="number" step="0.01" min="0" inputmode="decimal" id="catSheetBudget" placeholder="None" value="${category && category.budget > 0 ? category.budget : ''}"></div></div>
+        <div class="field"><label for="catSheetPeriod">Period</label><select id="catSheetPeriod">${Object.entries(BUDGET_PERIODS).map(([key, p]) => `<option value="${key}" ${key===period?'selected':''}>${p.select}</option>`).join('')}</select></div>
+        <div class="flex-between">
+          ${category ? '<button type="button" class="btn btn-danger" id="catSheetDelete">Delete</button>' : '<span></span>'}
+          <div style="display:flex;gap:8px;">
+            <button type="button" class="btn" id="catSheetCancel">Cancel</button>
+            <button type="submit" class="btn btn-primary">Save</button>
+          </div>
+        </div>
+      </form>
+    </div>`;
+  fitSheetToKeyboard();
+
+  const backdrop = root.querySelector('.cat-sheet');
+  backdrop.addEventListener('click', e=>{ if(e.target === backdrop) close(); });
+  $('catSheetCancel').onclick = close;
+  if(category){
+    $('catSheetDelete').onclick = () => {
+      // Reuse the row's own delete button, which refuses categories that are in use.
+      document.querySelector(`[data-del-category="${category.id}"]`)?.click();
+      if(!getCategory(category.id)){ close(); showToast('Category deleted'); }
+    };
+  }
+  root.querySelector('form').addEventListener('submit', e=>{
+    e.preventDefault();
+    const value = parseFloat($('catSheetBudget').value);
+    let target = category;
+    if(!target){
+      const name = $('catSheetName').value.trim();
+      if(!name){ showToast('Enter a category name'); return; }
+      if(state.categories.some(c=>c.name.toLowerCase()===name.toLowerCase())){ showToast('Category already exists'); return; }
+      target = {id:uid(), name};
+      state.categories.push(target);
+    }
+    target.budget = value > 0 ? value : 0;
+    target.period = $('catSheetPeriod').value;
+    close();
+    renderMasterData();
+    renderDashboard();
+    showToast(category ? 'Category updated' : 'Category added');
+  });
+}
+
+function closeCategorySheet(){
+  if(document.querySelector('.cat-sheet')) $('modalRoot').innerHTML = '';
+}
+
+$('btnAddCategoryPhone').addEventListener('click', ()=>openCategorySheet());
+$('categoriesTableBody').addEventListener('click', e=>{
+  if(!narrowScreen.matches || e.target.closest('button')) return;
+  const id = e.target.closest('tr')?.querySelector('[data-del-category]')?.dataset.delCategory;
+  if(id) openCategorySheet(id);
+});
+document.addEventListener('keydown', e=>{ if(e.key === 'Escape') closeCategorySheet(); });
 
 // Phones show one Master Data section at a time.
 $$('.md-tabs button').forEach(button=>{
@@ -2531,7 +2616,7 @@ function computeBalancesUpTo(monthLabel){
 
 /* Charts use a narrower drawing on phones so their labels stay readable. */
 const narrowScreen = window.matchMedia('(max-width:600px)');
-narrowScreen.addEventListener('change', ()=>{ closeEntrySheet(); renderDashboard(); });
+narrowScreen.addEventListener('change', ()=>{ closeCategorySheet(); closeEntrySheet(); renderDashboard(); });
 
 function drawCategoryPieChart(containerId, items){
   const el = document.getElementById(containerId);
