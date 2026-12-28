@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, interactive-widget=resizes-content">
 <title>Finance Tracker</title>
 <style>
   :root{
@@ -303,7 +303,7 @@
   }
 
   .month-chips{display:contents;}
-  .entry-fab,.entry-sheet-close,.entry-sheet-backdrop,.entry-filter-toggle,.entry-tap-hint,#btnDeleteEntry,.menu-toggle,.month-pick,.month-delete,.header-updated{display:none;} /* phones only */
+  .entry-fab,.entry-sheet-close,.entry-sheet-backdrop,.entry-filter-toggle,#btnDeleteEntry,.menu-toggle,.month-pick,.month-delete,.header-updated{display:none;} /* phones only */
 
   .comment-cell {
       max-width: 220px;
@@ -430,6 +430,12 @@
     #btnExpandEntries{width:40px;height:40px;}
     #view-entries #entryTableWrap{max-height:none !important;}
 
+    /* Card title bar, clearly separate from the rows below */
+    #entriesCard .entries-card-head{margin:-12px -12px 0 !important;padding:8px 12px;background:var(--bg);border-bottom:2px solid var(--border);border-radius:var(--radius) var(--radius) 0 0;}
+    #entriesCard.show-filters .entries-card-head{margin-bottom:12px !important;}
+    #entriesCard.show-filters #entryTableWrap{border-top:2px solid var(--border);}
+    #entriesCard.fullscreen .entries-card-head{position:sticky;top:-12px;z-index:1;border-radius:0;}
+
     /* Compact rows: category and amount, then account, then comment. Tap a row to edit. */
     #entriesCard table,#entriesCard tbody{display:block;}
     #entriesCard thead{display:none;}
@@ -449,7 +455,6 @@
     /* Date sorts: the date is a band above each day's entries */
     #entriesCard tr.by-date td:nth-child(1){grid-column:1 / -1;grid-row:1;margin:-10px -12px 8px;padding:5px 12px;background:var(--bg);font-weight:600;}
     #entriesCard tr.by-date td:nth-child(2){grid-column:1 / -1;}
-    .entry-tap-hint{display:block;margin:-4px 0 8px;}
 
     /* While editing, Delete takes the place of Clear */
     #entryForm.editing #btnDeleteEntry{display:inline-block;}
@@ -472,12 +477,14 @@
     #view-entries .entry-form-card{display:none;}
     body.entry-sheet-open{overflow:hidden;}
     body.entry-sheet-open #view-entries .entry-form-card{
-      display:block;position:fixed;left:0;right:0;bottom:0;z-index:45;margin:0;
-      max-height:92vh;max-height:92dvh;overflow:auto;overscroll-behavior:contain;
-      border-width:1px 0 0;border-radius:14px 14px 0 0;padding-bottom:max(12px,env(safe-area-inset-bottom));
+      display:block;position:fixed;left:0;right:0;bottom:var(--kb,0px);z-index:45;margin:0;
+      max-height:calc(var(--vvh,100vh) - 8px);overflow:auto;overscroll-behavior:contain;
+      border-width:1px 0 0;border-radius:14px 14px 0 0;padding-bottom:0 !important;scroll-padding-bottom:80px;
       box-shadow:0 -8px 30px rgba(0,0,0,.25);
     }
     body.entry-sheet-open .entry-sheet-backdrop{display:block;position:fixed;inset:0;background:rgba(27,31,36,.45);z-index:44;}
+    /* Clear / Save stay pinned to the bottom of the popup while the fields scroll */
+    body.entry-sheet-open #entryForm > .flex-between{position:sticky;bottom:0;z-index:2;background:var(--panel);border-top:1px solid var(--border-muted);margin:0 -12px;padding:8px 12px max(8px,env(safe-area-inset-bottom));}
     .entry-sheet-close{display:block;position:absolute;top:4px;right:6px;width:40px;height:40px;font-size:18px;}
     .entry-fab{
       display:block;position:fixed;right:16px;bottom:max(16px,env(safe-area-inset-bottom));z-index:41;
@@ -627,7 +634,7 @@
         </div>
 
         <div class="card" id="entriesCard">
-          <div class="flex-between" style="margin-bottom:12px;">
+          <div class="flex-between entries-card-head" style="margin-bottom:12px;">
             <h2 style="margin:0;">Entries</h2>
             <div style="display:flex;align-items:center;gap:10px;">
               <span class="muted" id="entryCount"></span>
@@ -671,8 +678,6 @@
             <label>Search comment</label>
             <input type="text" id="filterSearch" placeholder="Search comments...">
           </div>
-
-          <p class="hint entry-tap-hint">Tap an entry to edit or delete it.</p>
 
           <div id="entryTableWrap" style="max-height:520px;overflow:auto;">
             <table>
@@ -1679,7 +1684,24 @@ document.getElementById('btnCancelEdit').addEventListener('click', resetEntryFor
 /* On phones the entry form is a popup (see the CSS), so the list stays at the top. */
 function openEntrySheet(){
   document.body.classList.add('entry-sheet-open');
+  fitSheetToKeyboard();
 }
+
+/* The on-screen keyboard covers the bottom of the page on many phones (iOS in particular),
+   so lift the popup by the covered height and limit it to what is still visible. */
+function fitSheetToKeyboard(){
+  const viewport = window.visualViewport;
+  if(!viewport || viewport.scale > 1.01) return; // leave pinch-zoom alone
+  const covered = Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop);
+  document.documentElement.style.setProperty('--kb', covered + 'px');
+  document.documentElement.style.setProperty('--vvh', viewport.height + 'px');
+  const field = document.activeElement;
+  if(document.body.classList.contains('entry-sheet-open') && field && field.closest('#entryForm')){
+    field.scrollIntoView({block:'nearest'});
+  }
+}
+window.visualViewport?.addEventListener('resize', fitSheetToKeyboard);
+window.visualViewport?.addEventListener('scroll', fitSheetToKeyboard);
 
 // Closing while editing drops the edit; a half-typed new entry is kept for next time.
 function closeEntrySheet(){
