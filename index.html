@@ -303,7 +303,7 @@
   }
 
   .month-chips{display:contents;}
-  .entry-fab,.entry-sheet-close,.entry-sheet-backdrop,.entry-filter-toggle{display:none;} /* phones only */
+  .entry-fab,.entry-sheet-close,.entry-sheet-backdrop,.entry-filter-toggle,.entry-tap-hint,#btnDeleteEntry{display:none;} /* phones only */
 
   .comment-cell {
       max-width: 220px;
@@ -421,21 +421,30 @@
     #btnExpandEntries{width:40px;height:40px;}
     #view-entries #entryTableWrap{max-height:none !important;}
 
-    /* Each entry becomes a small card: date, category + amount, account + actions, comment */
+    /* Compact rows: category and amount, then account, then comment. Tap a row to edit. */
     #entriesCard table,#entriesCard tbody{display:block;}
     #entriesCard thead{display:none;}
-    #entriesCard tbody tr{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:8px;row-gap:2px;align-items:center;padding:8px 0;border-bottom:1px solid var(--border-muted);}
+    #entriesCard tbody tr{display:grid;grid-template-columns:auto minmax(0,1fr) auto;column-gap:4px;align-items:baseline;padding:10px 0;border-bottom:1px solid var(--border-muted);cursor:pointer;}
     #entriesCard tbody tr:hover{background:transparent;}
-    #entriesCard tbody tr.date-group-start{border-top:2px solid var(--border);}
-    #entriesCard td{display:block;padding:0;border:0 !important;min-width:0;overflow-wrap:anywhere;}
-    #entriesCard td:empty{display:none;}
-    #entriesCard td:nth-child(1){grid-column:1 / -1;grid-row:1;font-size:12px;font-weight:600;color:var(--text-muted);}
-    #entriesCard td:nth-child(2){grid-column:1;grid-row:3;}
-    #entriesCard td:nth-child(3){grid-column:1;grid-row:2;}
-    #entriesCard td:nth-child(4){grid-column:1 / -1;grid-row:4;max-width:none;white-space:normal;}
-    #entriesCard td:nth-child(5){grid-column:2;grid-row:2;font-size:15px;}
-    #entriesCard td:nth-child(6){grid-column:2;grid-row:3;text-align:right;}
-    #entriesCard td .icon-btn{width:40px;height:36px;font-size:16px;}
+    #entriesCard tbody tr:active{background:var(--bg);}
+    #entriesCard td{display:block;padding:0;border:0 !important;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+    #entriesCard td:empty,#entriesCard td:nth-child(6){display:none;}
+    #entriesCard td:nth-child(3){grid-column:1 / 3;grid-row:2;font-size:14px;font-weight:600;}
+    #entriesCard .category-pill{border:0;background:none;padding:0;font-size:inherit;}
+    #entriesCard td:nth-child(5){grid-column:3;grid-row:2;font-size:14px;}
+    #entriesCard td:nth-child(2){grid-column:2 / -1;grid-row:3;font-size:12px;color:var(--text-muted);}
+    #entriesCard td:nth-child(4){grid-column:1 / -1;grid-row:4;max-width:none;font-size:12px;font-style:italic;}
+    /* Other sorts: the date leads the account line */
+    #entriesCard td:nth-child(1){grid-column:1;grid-row:3;font-size:12px;color:var(--text-muted);}
+    #entriesCard tr:not(.by-date) td:nth-child(1)::after{content:" ·";}
+    /* Date sorts: the date is a band above each day's entries */
+    #entriesCard tr.by-date td:nth-child(1){grid-column:1 / -1;grid-row:1;margin:-10px -12px 8px;padding:5px 12px;background:var(--bg);font-weight:600;}
+    #entriesCard tr.by-date td:nth-child(2){grid-column:1 / -1;}
+    .entry-tap-hint{display:block;margin:-4px 0 8px;}
+
+    /* While editing, Delete takes the place of Clear */
+    #entryForm.editing #btnDeleteEntry{display:inline-block;}
+    #entryForm.editing #btnClearEntry{display:none;}
 
     /* Full screen uses the whole phone and scrolls as one */
     #entriesCard.fullscreen{top:0;left:0;right:0;bottom:0;margin:0;border:0;border-radius:0;display:block;overflow:auto;}
@@ -596,6 +605,7 @@
 
             <div class="flex-between">
               <button type="button" class="btn" id="btnClearEntry">Clear</button>
+              <button type="button" class="btn btn-danger" id="btnDeleteEntry">Delete</button>
               <div style="display:flex;gap:8px;">
                 <button type="button" class="btn" id="btnCancelEdit" style="display:none;">Cancel</button>
                 <button type="submit" class="btn btn-primary">Save Entry</button>
@@ -647,6 +657,8 @@
             <label>Search comment</label>
             <input type="text" id="filterSearch" placeholder="Search comments...">
           </div>
+
+          <p class="hint entry-tap-hint">Tap an entry to edit or delete it.</p>
 
           <div id="entryTableWrap" style="max-height:520px;overflow:auto;">
             <table>
@@ -1600,6 +1612,7 @@ function resetEntryForm(keepValues=false){
   const category = keepValues ? document.getElementById('entryCategory').value : '';
 
   editingEntryId = null;
+  document.getElementById('entryForm').classList.remove('editing');
   document.getElementById('entryForm').reset();
   document.getElementById('entryType').value = type;
   document.getElementById('entryType').dispatchEvent(new Event('change'));
@@ -1635,6 +1648,19 @@ function closeEntrySheet(){
 }
 
 $('btnOpenEntrySheet').addEventListener('click', openEntrySheet);
+
+// Phones have no per-row buttons: tapping a row edits it, and Delete sits in the popup.
+$('entryTableBody').addEventListener('click', e=>{
+  if(!narrowScreen.matches || e.target.closest('button')) return;
+  const editButton = e.target.closest('tr')?.querySelector('[data-edit]');
+  if(editButton) loadEntryForEdit(editButton.dataset.edit);
+});
+$('btnDeleteEntry').addEventListener('click', ()=>{
+  const id = editingEntryId;
+  closeEntrySheet();
+  // Reuse the row's own delete button so Undo behaves the same everywhere.
+  document.querySelector(`#entryTableBody [data-del="${id}"]`)?.click();
+});
 $('btnCloseEntrySheet').addEventListener('click', closeEntrySheet);
 $('entrySheetBackdrop').addEventListener('click', closeEntrySheet);
 $('btnCancelEdit').addEventListener('click', closeEntrySheet);
@@ -1823,7 +1849,7 @@ function renderEntryRow(entry, index, sortedEntries){
   const comment = entry.comment || '';
 
   return `
-    <tr${isNewDateGroup ? ' class="date-group-start"' : ''}>
+    <tr class="${isDateSort ? 'by-date' : ''}${isNewDateGroup ? ' date-group-start' : ''}">
       <td>${showDate ? fmtEntryDate(entry.date) : ''}</td>
       <td>${escapeHtml(accountDisplay.label)}</td>
       <td>${category ? `<span class="category-pill">${escapeHtml(category.name)}</span>` : ''}</td>
@@ -1900,6 +1926,7 @@ function loadEntryForEdit(id){
   const e = month.entries.find(x=>x.id===id);
   if(!e) return;
   editingEntryId = id;
+  document.getElementById('entryForm').classList.add('editing');
   document.getElementById('entryType').value = e.type;
   document.getElementById('entryType').dispatchEvent(new Event('change'));
   document.getElementById('entryDate').value = e.date;
