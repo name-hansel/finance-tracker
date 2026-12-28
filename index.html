@@ -481,7 +481,7 @@
     }
     /* Keep messages clear of the button and of the popup's Save row */
     body:has(#view-entries.active) .toast{bottom:80px;}
-    body.entry-sheet-open .toast{top:12px;bottom:auto;}
+    body.entry-sheet-open #toastRoot .toast{top:12px;bottom:auto;} /* id needed to beat the rule above */
     #entriesCard.fullscreen{padding-bottom:80px !important;}
   }
 </style>
