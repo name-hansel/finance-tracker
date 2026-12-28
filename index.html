@@ -303,7 +303,7 @@
   }
 
   .month-chips{display:contents;}
-  .entry-fab,.entry-sheet-close,.entry-sheet-backdrop,.entry-filter-toggle,#btnDeleteEntry,.menu-toggle,.month-pick,.month-delete,.header-updated{display:none;} /* phones only */
+  .entry-fab,.entry-sheet-close,.entry-sheet-backdrop,.entry-filter-toggle,#btnDeleteEntry,.menu-toggle,.month-pick,.month-delete,.header-updated,.md-tabs{display:none;} /* phones only */
 
   .comment-cell {
       max-width: 220px;
@@ -495,6 +495,18 @@
     body:has(#view-entries.active) .toast{bottom:80px;}
     body.entry-sheet-open #toastRoot .toast{top:12px;bottom:auto;} /* id needed to beat the rule above */
     #entriesCard.fullscreen{padding-bottom:80px !important;}
+  }
+  /* ---------- Mobile: Master Data sections as tabs ---------- */
+  @media(max-width:600px){
+    .md-tabs{display:flex;gap:4px;padding:4px;margin-bottom:12px;background:var(--panel);border:1px solid var(--border);border-radius:10px;}
+    .md-tabs button{flex:1;min-height:40px;border:0;border-radius:7px;background:transparent;color:var(--text-muted);font:600 13px var(--sans);cursor:pointer;}
+    .md-tabs button.active{background:var(--inverse-bg);color:var(--inverse-text);}
+    #view-masterdata[data-md-tab="accounts"] .card:not(.md-accounts),
+    #view-masterdata[data-md-tab="categories"] .card:not(.md-categories),
+    #view-masterdata[data-md-tab="settings"] .card:not(.md-settings){display:none;}
+    #view-masterdata .card h2{display:none;} /* the tab already names the section */
+    .md-categories > .flex-between{justify-content:flex-end !important;}
+    .md-accounts tbody tr:first-child{padding-top:0 !important;}
   }
 </style>
 </head>
@@ -696,10 +708,15 @@
   </section>
 
   <!-- MASTER DATA VIEW -->
-  <section id="view-masterdata" class="view">
+  <section id="view-masterdata" class="view" data-md-tab="accounts">
+    <div class="md-tabs" role="tablist" aria-label="Master data sections">
+      <button type="button" role="tab" data-md="accounts" class="active" aria-selected="true">Accounts</button>
+      <button type="button" role="tab" data-md="categories" aria-selected="false">Categories</button>
+      <button type="button" role="tab" data-md="settings" aria-selected="false">Settings</button>
+    </div>
     <div class="grid grid-2" style="align-items:start;">
       <div>
-      <div class="card">
+      <div class="card md-accounts">
         <h2>Accounts</h2>
         <table>
           <thead><tr><th>Name</th><th style="text-align:right;">Opening Balance</th><th></th></tr></thead>
@@ -714,7 +731,7 @@
         </form>
       </div>
 
-      <div class="card">
+      <div class="card md-settings">
         <h2>Settings</h2>
         <div class="field">
           <label for="exportReminderFrequency">JSON export reminder</label>
@@ -731,7 +748,7 @@
       </div>
 
       <div>
-      <div class="card">
+      <div class="card md-categories">
         <div class="flex-between" style="margin-bottom:12px;gap:10px;">
           <h2 style="margin:0;">Categories</h2>
           <button type="button" class="btn btn-sm" id="btnSuggestBudgets" title="Suggest budgets from your spending in the last 3 completed months">Suggest budgets</button>
@@ -1209,6 +1226,17 @@ function renderMasterData(){
 
   saveState();
 }
+
+// Phones show one Master Data section at a time.
+$$('.md-tabs button').forEach(button=>{
+  button.addEventListener('click', ()=>{
+    $('view-masterdata').dataset.mdTab = button.dataset.md;
+    $$('.md-tabs button').forEach(other=>{
+      other.classList.toggle('active', other === button);
+      other.setAttribute('aria-selected', String(other === button));
+    });
+  });
+});
 
 document.getElementById('accountForm').addEventListener('submit', e=>{
   e.preventDefault();
