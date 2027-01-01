@@ -2396,8 +2396,10 @@ function renderDashboard(){
     .map(([categoryId,amt])=>({category:getCategory(categoryId), amt, pct: totalOut? (amt/totalOut*100):0}));
 
   // MoM trend per category (last up to 6 months including current)
-  const trendEndLabel = month ? month.label : sortedMonths[sortedMonths.length-1]?.label;
-  const lastTrendMonths = sortedMonths.filter(m=>m.label<=trendEndLabel).slice(-3);
+  // The Last 3 Months view leaves out the current month: it is part-way, so it would skew the comparison.
+  const currentLabel = getLocalDateString().slice(0, 7);
+  const completedMonths = sortedMonths.filter(m=>m.label<currentLabel);
+  const lastTrendMonths = completedMonths.slice(-3);
   const categoryTrend = {};
   lastTrendMonths.forEach(m=>{
     m.entries.filter(e=>e.type==='outgoing').forEach(e=>{
@@ -2443,7 +2445,7 @@ function renderDashboard(){
   const transferRatio = salaryIncoming>0 ? (salaryToSpendTransfer/salaryIncoming*100) : null;
 
   // Incoming vs outgoing trend across ALL months
-  const trendMonths = sortedMonths;
+  const trendMonths = completedMonths;
   const trendIn = trendMonths.map(m=>m.entries.filter(e=>e.type==='incoming').reduce((s,e)=>s+e.amount,0));
   const trendOut = trendMonths.map(m=>m.entries.filter(e=>e.type==='outgoing').reduce((s,e)=>s+e.amount,0));
   const trendNet = trendIn.map((v,i)=>v-trendOut[i]);
@@ -2529,14 +2531,17 @@ function renderDashboard(){
     </div>
 
     ` : ''}
-    ${showMultiMonth ? `
+    ${showMultiMonth && !completedMonths.length ? `
+    <div class="card" style="margin-top:16px;"><p class="muted">Nothing to compare yet. The current month is left out, so this fills in once an earlier month has a sheet.</p></div>
+    ` : ''}
+    ${showMultiMonth && completedMonths.length ? `
     <div class="card" style="margin-top:16px;">
-      <h3>Month-over-month trend per category (last ${lastTrendMonths.length} month${lastTrendMonths.length>1?'s':''})${infoIcon('Plots total Outgoing spend per month for your top 5 categories (by combined spend), across the last 3 months up to the latest month — so you can spot categories that are creeping up or down over time.')}</h3>
+      <h3>Month-over-month trend per category (last ${lastTrendMonths.length} month${lastTrendMonths.length>1?'s':''})${infoIcon('Plots total Outgoing spend per month for your top 5 categories (by combined spend), across the last 3 completed months (the current month is left out) — so you can spot categories that are creeping up or down over time.')}</h3>
       <div id="categoryTrendChart"></div>
     </div>
 
     <div class="card" style="margin-top:16px;">
-      <h3>Incoming vs outgoing over time${infoIcon('Plots total Incoming, total Outgoing, and Net (Incoming minus Outgoing) for every month sheet you\'ve created, in chronological order — a quick view of your overall savings trend.')}</h3>
+      <h3>Incoming vs outgoing over time${infoIcon('Plots total Incoming, total Outgoing, and Net (Incoming minus Outgoing) for every completed month sheet (the current month is left out), in chronological order — a quick view of your overall savings trend.')}</h3>
       <div id="trendChart"></div>
     </div>
     ` : ''}
@@ -2568,7 +2573,7 @@ function renderDashboard(){
   if(!showMultiMonth){
     drawCategoryPieChart('categoryPieChart', topCategories);
   }
-  if(showMultiMonth){
+  if(showMultiMonth && completedMonths.length){
     drawCategoryTrendChart('categoryTrendChart', lastTrendMonths.map(m=>m.label), topTrendCategories, categoryTrend);
     drawTrendChart('trendChart', trendMonths.map(m=>m.label), trendIn, trendOut, trendNet);
   }
