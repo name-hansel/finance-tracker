@@ -303,7 +303,20 @@
   }
 
   .month-chips{display:contents;}
-  .entry-fab,.entry-sheet-close,.entry-sheet-backdrop,.entry-filter-toggle,#btnDeleteEntry,.menu-toggle,.month-pick,.month-delete,.header-updated,.md-tabs,.cat-summary,.cat-add{display:none;} /* phones only */
+  .entry-fab,.entry-sheet-close,.entry-sheet-backdrop,.entry-filter-toggle,#btnDeleteEntry,.menu-toggle,.month-pick,.month-delete,.header-updated,.md-tabs,.cat-summary,.cat-add,.dash-tabs{display:none;} /* phones only */
+
+  .due-totals{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-bottom:16px;}
+  .due-totals .value{overflow-wrap:anywhere;}
+  .due-row{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--border-muted);}
+  .due-row:last-child{border-bottom:0;}
+  .due-info{flex:1;min-width:0;text-align:left;background:none;border:0;padding:0;color:var(--text);font:inherit;overflow-wrap:anywhere;}
+  button.due-info{cursor:pointer;}
+  .due-info strong,.due-info span{display:block;}
+  .due-info span{font-size:12px;color:var(--text-muted);}
+  .due-amount{font-family:var(--mono);font-weight:700;white-space:nowrap;}
+  #dueHistory summary{cursor:pointer;font-weight:600;}
+  .check-row{display:flex;align-items:center;gap:8px;margin-bottom:12px;font-size:14px;color:var(--text);}
+  .check-row input{width:18px;height:18px;flex:none;}
 
   .comment-cell {
       max-width: 220px;
@@ -526,6 +539,33 @@
     .cat-sheet .btn{min-height:44px;}
     body:has(.cat-sheet) #toastRoot .toast{top:12px;bottom:auto;}
   }
+  /* ---------- Mobile: Dashboard sections as tabs ---------- */
+  @media(max-width:600px){
+    .dash-tabs{display:flex;gap:2px;padding:4px;margin-bottom:12px;background:var(--panel);border:1px solid var(--border);border-radius:10px;overflow-x:auto;}
+    .dash-tabs button{flex:1 0 auto;min-height:40px;padding:0 4px;border:0;border-radius:7px;background:transparent;color:var(--text-muted);font:600 12px var(--sans);cursor:pointer;}
+    .dash-tabs button.active{background:var(--inverse-bg);color:var(--inverse-text);}
+    #dashboardContent[data-show-tab="overview"] [data-dash]:not([data-dash="overview"]){display:none !important;}
+    #dashboardContent[data-show-tab="spend"] [data-dash]:not([data-dash="spend"]){display:none !important;}
+    #dashboardContent[data-show-tab="budgets"] [data-dash]:not([data-dash="budgets"]){display:none !important;}
+    #dashboardContent[data-show-tab="alerts"] [data-dash]:not([data-dash="alerts"]){display:none !important;}
+    #dashboardContent[data-show-tab="accounts"] [data-dash]:not([data-dash="accounts"]){display:none !important;}
+    /* Legend names wrap instead of being cut off */
+    #categoryPieChart span[title]{white-space:normal !important;overflow:visible !important;min-width:0;overflow-wrap:anywhere;line-height:1.3;}
+  }
+  /* ---------- Mobile: Pending ---------- */
+  @media(max-width:600px){
+    nav.tabs button{padding-left:4px;padding-right:4px;}
+    .due-totals{gap:8px;}
+    .due-totals .stat{padding:10px;}
+    .due-totals .value{font-size:15px;}
+    #view-pending .grid{grid-template-columns:minmax(0,1fr);gap:0;}
+    #view-pending .card{padding:12px;margin-bottom:12px;}
+    #view-pending .btn,#view-pending summary{min-height:40px;}
+    #view-pending summary{line-height:40px;}
+    .due-row{flex-wrap:wrap;}
+    .due-row .due-info{min-width:40%;}
+    .cat-sheet .check-row input{width:22px;height:22px;min-height:0;}
+  }
 </style>
 </head>
 <body>
@@ -559,6 +599,7 @@
 <nav class="tabs">
   <button data-view="dashboard" class="active">Dashboard</button>
   <button data-view="entries">Entries</button>
+  <button data-view="pending">Pending</button>
   <button data-view="masterdata">Master Data</button>
   <div class="tabs-last-updated" id="lastUpdated" style="display:none;"></div>
 </nav>
@@ -725,6 +766,26 @@
     </div>
   </section>
 
+  <!-- PENDING VIEW -->
+  <section id="view-pending" class="view">
+    <div class="flex-between" style="margin-bottom:12px;gap:10px;">
+      <h2 style="margin:0;font-size:18px;">Pending payments</h2>
+      <button type="button" class="btn btn-primary" id="btnAddDue">+ Add</button>
+    </div>
+    <div class="due-totals">
+      <div class="stat"><div class="label">I owe</div><div class="value neg" id="dueTotalOwe"></div></div>
+      <div class="stat"><div class="label">Owed to me</div><div class="value pos" id="dueTotalOwed"></div></div>
+    </div>
+    <div class="grid grid-2" style="align-items:start;">
+      <div class="card"><h2>I owe</h2><div id="dueListOwe"></div></div>
+      <div class="card"><h2>Owed to me</h2><div id="dueListOwed"></div></div>
+    </div>
+    <details class="card" id="dueHistory">
+      <summary>Settled</summary>
+      <div id="dueListSettled"></div>
+    </details>
+  </section>
+
   <!-- MASTER DATA VIEW -->
   <section id="view-masterdata" class="view" data-md-tab="accounts">
     <div class="md-tabs" role="tablist" aria-label="Master data sections">
@@ -832,7 +893,8 @@ let state = {
   ],
   categories: DEFAULT_CATEGORIES.map(c => ({id: uid(), name:c})),
   monthlyBudget: 0, // optional overall monthly cap on all Outgoing entries (0 = none)
-  months: [] // {id, label (YYYY-MM), entries:[{id,date,type,accountId,fromId,toId,categoryId,comment,amount}]}
+  months: [], // {id, label (YYYY-MM), entries:[{id,date,type,accountId,fromId,toId,categoryId,comment,amount}]}
+  dues: [] // pending payments: {id, person, direction ('owe'|'owed'), amount, date, note, createdAt, settledAt, entryId}
 };
 
 let currentMonthId = null;
@@ -843,6 +905,8 @@ let entrySort = DEFAULT_ENTRY_SORT;
 let entriesYearFilter = 'all';
 let entriesFullscreen = false;
 let dashboardSelectedMonth = null;
+const DASH_TABS = { overview:'Overview', spend:'Spend', budgets:'Budgets', alerts:'Alerts', accounts:'Accounts' };
+let dashboardTab = 'overview';
 let currencySymbol = DEFAULT_CURRENCY;
 
 function uid(){
@@ -858,6 +922,7 @@ function migrateState(data){
     data.categories = data.tags;
   }
   delete data.tags;
+  if(!Array.isArray(data.dues)) data.dues = [];
   if(Array.isArray(data.months)){
     data.months.forEach(month => {
       (month.entries || []).forEach(entry => {
@@ -890,6 +955,7 @@ document.querySelectorAll('nav.tabs button').forEach(btn=>{
     if(btn.dataset.view==='dashboard') renderDashboard();
     if(btn.dataset.view==='entries') renderEntriesView();
     if(btn.dataset.view==='masterdata') renderMasterData();
+    if(btn.dataset.view==='pending') renderPending();
   });
 });
 
@@ -1464,6 +1530,177 @@ exportReminderFrequency.addEventListener('change', ()=>{
   setExportReminderFrequency(exportReminderFrequency.value);
   updateExportReminder();
   showToast('Export reminder updated');
+});
+
+/* ============================= PENDING PAYMENTS ============================= */
+// Money still to be paid or received. Not tied to a month; only settling can create an entry.
+
+function fmtDueDate(dateString){
+  const [year, month, day] = dateString.split('-').map(Number);
+  return new Date(year, month - 1, day).toLocaleDateString('en-GB', {day:'numeric', month:'short', year:'numeric'});
+}
+
+function dueRowHtml(due){
+  const settled = !!due.settledAt;
+  const detail = settled
+    ? `${due.direction === 'owe' ? 'You paid' : 'Paid you'} · ${fmtDueDate(due.settledAt)}${due.note ? ' · ' + escapeHtml(due.note) : ''}`
+    : `${fmtDueDate(due.date)}${due.note ? ' · ' + escapeHtml(due.note) : ''}`;
+  const info = `<strong>${escapeHtml(due.person)}</strong><span>${detail}</span>`;
+  return `
+    <div class="due-row">
+      ${settled ? `<div class="due-info">${info}</div>` : `<button type="button" class="due-info" data-due-edit="${due.id}" title="Edit">${info}</button>`}
+      <span class="due-amount">${fmtMoney(due.amount)}</span>
+      ${settled
+        ? `<button type="button" class="btn btn-sm" data-due-reopen="${due.id}">Reopen</button>
+           <button type="button" class="icon-btn" data-due-delete="${due.id}" aria-label="Delete" title="Delete">✕</button>`
+        : `<button type="button" class="btn btn-sm" data-due-settle="${due.id}">Settle</button>`}
+    </div>`;
+}
+
+function renderPending(){
+  updateLastUpdated();
+  const open = state.dues.filter(due => !due.settledAt).sort((a, b) => a.date.localeCompare(b.date));
+  const settled = state.dues.filter(due => due.settledAt).sort((a, b) => b.settledAt.localeCompare(a.settledAt));
+  [['owe', 'dueListOwe', 'dueTotalOwe', 'Nothing to pay.'], ['owed', 'dueListOwed', 'dueTotalOwed', 'Nothing to collect.']]
+    .forEach(([direction, listId, totalId, emptyText]) => {
+      const list = open.filter(due => due.direction === direction);
+      $(totalId).textContent = fmtMoney(list.reduce((sum, due) => sum + due.amount, 0));
+      $(listId).innerHTML = list.map(dueRowHtml).join('') || `<p class="muted">${emptyText}</p>`;
+    });
+  $('dueListSettled').innerHTML = settled.map(dueRowHtml).join('') || '<p class="muted">Nothing settled yet.</p>';
+  saveState();
+}
+
+// Shared popup shell (bottom sheet on phones, centred dialog on desktop).
+function openDueSheet(title, body, actions, onSubmit){
+  const root = $('modalRoot');
+  root.innerHTML = `
+    <div class="modal-backdrop cat-sheet">
+      <form class="modal" role="dialog" aria-modal="true" aria-label="${escapeHtml(title)}" novalidate>
+        <h3>${escapeHtml(title)}</h3>
+        ${body}
+        <div class="flex-between">${actions}</div>
+      </form>
+    </div>`;
+  fitSheetToKeyboard();
+  const backdrop = root.querySelector('.cat-sheet');
+  backdrop.addEventListener('click', e=>{ if(e.target === backdrop) closeCategorySheet(); });
+  $('dueCancel').onclick = closeCategorySheet;
+  root.querySelector('form').addEventListener('submit', e=>{ e.preventDefault(); onSubmit(); });
+}
+
+function openDueForm(id){
+  const due = state.dues.find(item => item.id === id);
+  const direction = due ? due.direction : 'owe';
+  openDueSheet(due ? 'Edit pending payment' : 'New pending payment', `
+    <div class="field"><label for="dueDirection">Type</label><select id="dueDirection">
+      <option value="owe" ${direction==='owe'?'selected':''}>I owe</option>
+      <option value="owed" ${direction==='owed'?'selected':''}>Owes me</option>
+    </select></div>
+    <div class="field"><label for="duePerson">Person</label><input type="text" id="duePerson" value="${due ? escapeHtml(due.person) : ''}" placeholder="Name"></div>
+    <div class="field"><label for="dueAmount">Amount</label><div class="input-currency"><input type="number" step="0.01" min="0" inputmode="decimal" id="dueAmount" placeholder="0.00" value="${due ? due.amount : ''}"></div></div>
+    <div class="field"><label for="dueDate">Date</label><input type="date" id="dueDate" value="${due ? due.date : getLocalDateString()}"></div>
+    <div class="field"><label for="dueNote">Note</label><input type="text" id="dueNote" placeholder="Optional" value="${due ? escapeHtml(due.note || '') : ''}"></div>`,
+  `${due ? '<button type="button" class="btn btn-danger" id="dueDelete">Delete</button>' : '<span></span>'}
+   <div style="display:flex;gap:8px;"><button type="button" class="btn" id="dueCancel">Cancel</button><button type="submit" class="btn btn-primary">Save</button></div>`,
+  () => {
+    const person = $('duePerson').value.trim();
+    const amount = parseFloat($('dueAmount').value);
+    const date = $('dueDate').value;
+    if(!person){ showToast('Enter a name'); return; }
+    if(!(amount > 0)){ showToast('Enter a valid amount'); return; }
+    if(!date){ showToast('Please pick a date'); return; }
+    const values = {direction: $('dueDirection').value, person, amount, date, note: $('dueNote').value.trim()};
+    if(due) Object.assign(due, values);
+    else state.dues.push({id: uid(), createdAt: Date.now(), ...values});
+    closeCategorySheet();
+    renderPending();
+    showToast(due ? 'Updated' : 'Added to pending');
+  });
+  if(due) $('dueDelete').onclick = () => { closeCategorySheet(); deleteDue(due.id); };
+}
+
+function deleteDue(id){
+  const index = state.dues.findIndex(item => item.id === id);
+  if(index === -1) return;
+  const [removed] = state.dues.splice(index, 1);
+  renderPending();
+  showToast('Deleted', { icon:true, label:'Undo', onClick: () => { state.dues.splice(index, 0, removed); renderPending(); } });
+}
+
+function openSettleForm(id){
+  const due = state.dues.find(item => item.id === id);
+  if(!due) return;
+  const paying = due.direction === 'owe';
+  const accounts = state.accounts.map(a => `<option value="${a.id}">${escapeHtml(a.name)}</option>`).join('');
+  const categories = [...state.categories].sort((a, b) => a.name.localeCompare(b.name));
+  openDueSheet(paying ? `Pay ${due.person}` : `Received from ${due.person}`, `
+    <p class="muted" style="margin-top:0;">${fmtMoney(due.amount)}</p>
+    <div class="field"><label for="settleDate">Date</label><input type="date" id="settleDate" value="${getLocalDateString()}"></div>
+    <label class="check-row"><input type="checkbox" id="settleAdd" checked> Add to entries as ${paying ? 'Outgoing' : 'Incoming'}</label>
+    <div id="settleEntryFields">
+      <div class="field"><label for="settleAccount">Account</label><select id="settleAccount">${accounts}</select></div>
+      <div class="field"><label for="settleCategory">Category</label><select id="settleCategory">
+        <option value="" disabled selected>Select a category...</option>
+        ${categories.map(c => `<option value="${c.id}">${escapeHtml(c.name)}</option>`).join('')}
+      </select></div>
+    </div>`,
+  `<span></span>
+   <div style="display:flex;gap:8px;"><button type="button" class="btn" id="dueCancel">Cancel</button><button type="submit" class="btn btn-primary">Settle</button></div>`,
+  () => settleDue(due));
+  $('settleAdd').onchange = e => setDisplay($('settleEntryFields'), e.target.checked);
+}
+
+function settleDue(due){
+  const date = $('settleDate').value;
+  if(!date){ showToast('Please pick a date'); return; }
+  let entry = null;
+  if($('settleAdd').checked){
+    const accountId = $('settleAccount').value;
+    const categoryId = $('settleCategory').value;
+    if(!accountId){ showToast('Add an account in Master Data first'); return; }
+    if(!categoryId){ showToast('Please select a category'); return; }
+    // The entry goes into the month of the settle date, creating that sheet if needed.
+    const label = date.slice(0, 7);
+    let month = state.months.find(m => m.label === label);
+    if(!month){ month = {id: uid(), label, entries: []}; state.months.push(month); }
+    const lead = due.direction === 'owe' ? `Paid ${due.person}` : `Received from ${due.person}`;
+    entry = {id: uid(), date, type: due.direction === 'owe' ? 'outgoing' : 'incoming', accountId, categoryId,
+      comment: due.note ? `${lead}: ${due.note}` : lead, amount: due.amount, createdAt: Date.now()};
+    month.entries.unshift(entry);
+  }
+  due.settledAt = date;
+  due.entryId = entry ? entry.id : '';
+  closeCategorySheet();
+  renderPending();
+  if(entry) notifyEntrySaved('Settled and added to entries', entry);
+  else showToast('Marked as settled');
+}
+
+// Reopening also removes the entry that settling created, so nothing is counted twice.
+function reopenDue(id){
+  const due = state.dues.find(item => item.id === id);
+  if(!due) return;
+  let removed = false;
+  state.months.forEach(month => {
+    const index = month.entries.findIndex(entry => entry.id === due.entryId);
+    if(index !== -1){ month.entries.splice(index, 1); removed = true; }
+  });
+  delete due.settledAt;
+  delete due.entryId;
+  renderPending();
+  showToast(removed ? 'Reopened and entry removed' : 'Reopened');
+}
+
+$('btnAddDue').addEventListener('click', ()=>openDueForm());
+$('view-pending').addEventListener('click', e=>{
+  const button = e.target.closest('button');
+  if(!button) return;
+  const {dueEdit, dueSettle, dueReopen, dueDelete} = button.dataset;
+  if(dueEdit) openDueForm(dueEdit);
+  if(dueSettle) openSettleForm(dueSettle);
+  if(dueReopen) reopenDue(dueReopen);
+  if(dueDelete) deleteDue(dueDelete);
 });
 
 /* ============================= ENTRIES VIEW ============================= */
@@ -2218,14 +2455,18 @@ function renderDashboard(){
     </div>
 
     ${!showMultiMonth ? `
-    <div class="grid grid-4" style="margin-bottom:16px;">
+    <div class="dash-tabs" role="tablist" aria-label="Dashboard sections">
+      ${Object.entries(DASH_TABS).map(([key, label]) => `<button type="button" role="tab" data-dash-tab="${key}" aria-selected="${key===dashboardTab}" class="${key===dashboardTab?'active':''}">${label}</button>`).join('')}
+    </div>
+
+    <div class="grid grid-4" data-dash="overview" style="margin-bottom:16px;">
       <div class="stat"><div class="label">Incoming</div><div class="value pos">${fmtMoney(totalIn)}</div></div>
       <div class="stat"><div class="label">Outgoing</div><div class="value neg">${fmtMoney(totalOut)}</div></div>
       <div class="stat"><div class="label">Net</div><div class="value ${net>=0?'pos':'neg'}">${fmtMoney(net)}</div></div>
       <div class="stat"><div class="label">Entries</div><div class="value">${entries.length}</div></div>
     </div>
 
-    <div class="grid grid-3" style="margin-bottom:16px;">
+    <div class="grid grid-3" data-dash="overview" style="margin-bottom:16px;">
       ${state.accounts.map(a=>`
         <div class="stat">
           <div class="label">${escapeHtml(a.name)} balance</div>
@@ -2235,12 +2476,12 @@ function renderDashboard(){
     </div>
 
     <div class="grid grid-2">
-      <div class="card">
+      <div class="card" data-dash="spend">
         <h3>Top categories by spend${infoIcon('Groups all Outgoing entries for this month by category, ranked by total amount. The percentage shown is that category\'s share of your total outgoing this month.')}</h3>
         <div id="categoryPieChart"></div>
       </div>
 
-      <div class="card">
+      <div class="card" data-dash="accounts">
         <h3>Credit card: spend vs payback${infoIcon('Spent = total Outgoing entries from your Credit Card account this month. Paid back = total Transfers into the Credit Card account this month. Outstanding = Spent minus Paid back. Card balance = opening balance plus every Credit Card transaction to date.')}</h3>
         ${ccAccount ? `
           <div class="bar-row">
@@ -2258,11 +2499,11 @@ function renderDashboard(){
       </div>
     </div>
 
-    ${renderBudgetCard(month, entries)}
+    <div data-dash="budgets">${renderBudgetCard(month, entries)}</div>
 
-    ${renderInsightsCard(month, entries)}
+    <div data-dash="alerts">${renderInsightsCard(month, entries)}</div>
 
-    <div class="grid grid-2" style="margin-top:16px;">
+    <div class="grid grid-2" data-dash="accounts" style="margin-top:16px;">
       <div class="card">
         <h3>Spending account runway${infoIcon('Current balance = opening balance plus every transaction on the Spending account to date. Average daily burn = total Outgoing from Spending this month divided by days elapsed. Days left = current balance divided by average daily burn.')}</h3>
         ${spendAccount ? `
@@ -2302,6 +2543,19 @@ function renderDashboard(){
   `;
 
   document.getElementById('dashboardContent').innerHTML = html;
+
+  // Phones show one group of cards at a time; the choice survives month changes.
+  const content = $('dashboardContent');
+  content.dataset.showTab = showMultiMonth ? '' : dashboardTab;
+  content.querySelectorAll('.dash-tabs button').forEach(button=>{
+    button.addEventListener('click', ()=>{
+      dashboardTab = content.dataset.showTab = button.dataset.dashTab;
+      content.querySelectorAll('.dash-tabs button').forEach(other=>{
+        other.classList.toggle('active', other === button);
+        other.setAttribute('aria-selected', String(other === button));
+      });
+    });
+  });
 
   // Keep the selected month visible when the chips scroll sideways (phones).
   const activeChip = document.querySelector('#dashboardContent .month-chip.active');
@@ -2770,6 +3024,7 @@ currencySelector.addEventListener('change', ()=>{
   renderMasterData();
   renderEntriesView();
   renderDashboard();
+  renderPending();
 });
 
 loadCurrencySymbol();
@@ -2818,7 +3073,7 @@ document.getElementById('fileImport').addEventListener('change', (e)=>{
 
     const proceedImport = ()=>{
       // Explicitly clear all existing data before loading the imported file.
-      state = { accounts: [], categories: [], months: [] };
+      state = { accounts: [], categories: [], months: [], dues: [] };
       state = parsed;
       currentMonthId = null;
       dashboardSelectedMonth = null;
@@ -2827,6 +3082,7 @@ document.getElementById('fileImport').addEventListener('change', (e)=>{
       renderMasterData();
       renderEntriesView();
       renderDashboard();
+      renderPending();
       document.querySelector('nav.tabs button[data-view="dashboard"]').click();
     };
 
