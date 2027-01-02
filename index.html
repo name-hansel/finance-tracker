@@ -575,6 +575,38 @@
     .due-row .due-info{min-width:40%;}
     .cat-sheet .check-row input{width:22px;height:22px;min-height:0;}
   }
+  /* ---------- Mobile: calmer Entries screen ---------- */
+  @media(max-width:600px){
+    /* Colour only where it means something: money in, transfers, a negative balance */
+    .entries-balance-header .account-balance-value{font-family:var(--sans);font-variant-numeric:tabular-nums;font-size:14px;font-weight:600;}
+    .entries-balance-header .account-balance-value.pos{color:var(--text) !important;}
+    .entries-balance-header .account-balance-name{font-size:11px;}
+    #monthSelector .month-delete{border-color:transparent;background:transparent;color:var(--text-muted);}
+
+    /* No second title bar: just the count and the filter button */
+    #entriesCard .entries-card-head{margin:-6px 0 0 !important;padding:0;background:none;border:0;}
+    #entriesCard .entries-card-head h2,#btnExpandEntries{display:none;}
+    #entriesCard .entries-card-head > div{flex:1;}
+    #entryCount{margin-right:auto;font-size:12px;}
+    #entriesCard .entry-filter-toggle{border-color:transparent;background:transparent;}
+    #entriesCard .entry-filter-toggle[aria-expanded="true"]{background:var(--accent-bg);}
+    #entriesCard.show-filters #entryTableWrap{border-top:0;}
+
+    /* Two lines per entry: category and amount, then account and comment */
+    #entriesCard tbody tr{grid-template-columns:auto auto minmax(0,1fr) auto;column-gap:0;row-gap:1px;padding:11px 0;}
+    #entriesCard tbody tr:last-child{border-bottom:0;}
+    #entriesCard td:nth-child(3){grid-column:1 / 4;grid-row:2;font-weight:500;}
+    #entriesCard td:nth-child(5){grid-column:4;grid-row:2;padding-left:8px;}
+    #entriesCard td.amount-cell{font-family:var(--sans);font-variant-numeric:tabular-nums;font-size:15px;font-weight:600;}
+    #entriesCard td:nth-child(1){grid-column:1;grid-row:3;}
+    #entriesCard tr:not(.by-date) td:nth-child(1)::after{content:"\00a0·\00a0";}
+    #entriesCard td:nth-child(2),#entriesCard tr.by-date td:nth-child(2){grid-column:2;grid-row:3;}
+    #entriesCard td:nth-child(4){grid-column:3 / -1;grid-row:3;font-style:normal;}
+    #entriesCard td:nth-child(4)::before{content:"\00a0·\00a0";}
+
+    /* Day headings are quiet labels, not grey bands */
+    #entriesCard tr.by-date td:nth-child(1){grid-column:1 / -1;grid-row:1;margin:-11px 0 8px;padding:16px 0 4px;background:none;border-bottom:1px solid var(--border) !important;font-size:12px;font-weight:600;color:var(--text-muted);}
+  }
 </style>
 </head>
 <body>
