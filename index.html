@@ -4,6 +4,11 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, interactive-widget=resizes-content">
 <title>Finance Tracker</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#ffffff">
+<link rel="icon" type="image/png" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="apple-mobile-web-app-title" content="Finance">
 <style>
   :root{
     --bg:#f6f8fa;
@@ -1097,6 +1102,7 @@ function loadEntrySort(){
 function applyTheme(theme){
   const isDark = theme === 'dark';
   document.documentElement.setAttribute('data-theme', isDark ? 'dark' : 'light');
+  document.querySelector('meta[name="theme-color"]').content = isDark ? '#161b22' : '#ffffff'; // matches the header
   const btn = document.getElementById('btnThemeToggle');
   if(btn) btn.textContent = isDark ? '☀️ Light' : '🌙 Dark';
 }
@@ -3145,6 +3151,17 @@ function loadFromLocalStorage(){
 }
 
 window.addEventListener('beforeunload', saveState);
+
+/* ============================= INSTALLABLE APP (PWA) ============================= */
+
+// Offline support. Needs HTTPS (or localhost); opened as a local file, the page works as before.
+if('serviceWorker' in navigator && location.protocol !== 'file:'){
+  navigator.serviceWorker.register('sw.js').catch(err => console.warn('Offline support unavailable:', err));
+}
+// Once installed, ask the browser not to clear the saved data when space runs low.
+if(window.matchMedia('(display-mode: standalone)').matches){
+  navigator.storage?.persist?.().catch(() => {});
+}
 
 /* ============================= BOOT ============================= */
 
