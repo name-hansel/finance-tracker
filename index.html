@@ -433,7 +433,7 @@
     #monthSelector{flex-wrap:nowrap;margin-bottom:12px;}
     #monthSelector #yearFilter,#monthSelector .month-chips{display:none !important;}
     #monthSelector .month-pick{display:block;flex:1;min-width:0;font-weight:600;}
-    #monthSelector .month-delete{order:1;display:flex;flex:none;width:40px;height:40px;padding:0;align-items:center;justify-content:center;color:var(--red);}
+    #monthSelector .month-delete{order:1;display:flex;flex:none;width:40px;height:40px;padding:0;align-items:center;justify-content:center;color:var(--text);}
     #monthSelector #btnAddMonth{flex:none;width:40px;height:40px;padding:0;font-size:0;}
     #monthSelector #btnAddMonth::before{content:"+";font-size:22px;line-height:1;}
     #monthHeading{font-size:18px;}
@@ -579,9 +579,7 @@
   @media(max-width:600px){
     /* Colour only where it means something: money in, transfers, a negative balance */
     .entries-balance-header .account-balance-value{font-family:var(--sans);font-variant-numeric:tabular-nums;font-size:14px;font-weight:600;}
-    .entries-balance-header .account-balance-value.pos{color:var(--text) !important;}
     .entries-balance-header .account-balance-name{font-size:11px;}
-    #monthSelector .month-delete{border-color:transparent;background:transparent;color:var(--text-muted);}
 
     /* No second title bar: just the count and the filter button */
     #entriesCard .entries-card-head{margin:-6px 0 0 !important;padding:0;background:none;border:0;}
@@ -914,7 +912,7 @@ const LAST_EXPORT_KEY = 'financeTrackerLastExport_v1';
 const DEFAULT_EXPORT_REMINDER_FREQUENCY = 'never';
 const EXPORT_REMINDER_DAYS = { daily: 1, weekly: 7, fortnightly: 14, monthly: 30, never: null };
 const DEFAULT_CURRENCY = '₹';
-const DEFAULT_ENTRY_SORT = 'added-desc';
+const DEFAULT_ENTRY_SORT = 'date-desc';
 const WELCOME_SEEN_KEY = 'financeTrackerWelcomeSeen_v1';
 // Budget periods a category can use. "label" is shown next to the amount, "select" in the dropdown.
 const BUDGET_PERIODS = {
