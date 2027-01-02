@@ -995,7 +995,7 @@ function showToast(message, action, options = {}){
   timeoutId = setTimeout(() => element.remove(), options.duration || (action ? 5000 : 2200));
 }
 
-function confirmModal(title, body, onConfirm){
+function confirmModal(title, body, onConfirm, confirmLabel = 'Delete', confirmClass = 'btn-danger'){
   const root = $('modalRoot');
   root.innerHTML = `
     <div class="modal-backdrop">
@@ -1004,7 +1004,7 @@ function confirmModal(title, body, onConfirm){
         <p class="muted">${escapeHtml(body)}</p>
         <div class="modal-actions">
           <button class="btn" id="modalCancel">Cancel</button>
-          <button class="btn btn-danger" id="modalConfirm">Delete</button>
+          <button class="btn ${confirmClass}" id="modalConfirm">${confirmLabel}</button>
         </div>
       </div>
     </div>`;
@@ -1155,13 +1155,13 @@ function setExportReminderFrequency(value){
 }
 
 function isExportReminderDue(){
+  const frequency = getExportReminderFrequency();
+  if(frequency === 'never') return false;
   let lastExport;
   try{ lastExport = localStorage.getItem(LAST_EXPORT_KEY); } catch(err){}
   if(!lastExport) return true;
   const lastExportTime = new Date(lastExport).getTime();
   if(!Number.isFinite(lastExportTime)) return true;
-  const frequency = getExportReminderFrequency();
-  if(frequency === 'never') return false;
   const interval = EXPORT_REMINDER_DAYS[frequency] * 24 * 60 * 60 * 1000;
   return Date.now() - lastExportTime >= interval;
 }
@@ -2117,18 +2117,30 @@ document.getElementById('entryForm').addEventListener('submit', e=>{
     entry.accountId = document.getElementById('entryAccount').value;
   }
 
-  if(editingEntryId){
-    const idx = month.entries.findIndex(e=>e.id===editingEntryId);
-    month.entries[idx] = entry;
-    notifyEntrySaved('Entry updated', entry);
-  } else {
-    month.entries.unshift(entry);
-    notifyEntrySaved('Entry added', entry);
-  }
+  const editId = editingEntryId;
+  const save = () => {
+    if(editId){
+      const idx = month.entries.findIndex(e=>e.id===editId);
+      month.entries[idx] = entry;
+      notifyEntrySaved('Entry updated', entry);
+    } else {
+      month.entries.unshift(entry);
+      notifyEntrySaved('Entry added', entry);
+    }
 
-  resetEntryForm(true);
-  renderEntryTable();
-  closeEntrySheet();
+    resetEntryForm(true);
+    renderEntryTable();
+    closeEntrySheet();
+  };
+
+  const duplicate = month.entries.some(x=> x.id!==editId && x.date===date && x.amount===amount && x.categoryId===categoryId);
+  if(!duplicate){ save(); return; }
+  confirmModal(
+    'Possible duplicate',
+    `An entry for ${fmtMoney(amount)} in ${getCategory(categoryId)?.name || 'this category'} on this date already exists. Save it anyway?`,
+    save, 'Save anyway', 'btn-primary'
+  );
+  $('modalCancel').focus();
 });
 
 /* Budget check at save time. Weekly and daily category budgets are judged against the entry's
